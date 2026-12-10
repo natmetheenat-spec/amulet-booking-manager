@@ -228,10 +228,20 @@ function addVariantRow(variant = {}) {
   name.value = variant.name || ''; qty.value = variant.quantity ?? ''; price.value = variant.bookingPrice ?? '';
   cost.value = variant.costBasis === 'batch_total' ? '' : (variant.unitCost ?? '');
   batchCost.value = variant.batchTotalCost ?? '';
-  const clearOther = (source,target) => source.addEventListener('input',()=>{if(source.value && Number(source.value)>0)target.value='';});
-  clearOther(cost,batchCost); clearOther(batchCost,cost);
+  const preview = document.createElement('small'); preview.className = 'variant-cost-preview';
+  const updateCostPreview = () => {
+    const count = Number(qty.value || 0), unit = Number(cost.value || 0), batch = Number(batchCost.value || 0);
+    let amount = 0, label = 'ยังไม่ได้ระบุต้นทุน';
+    if (batch > 0 && count > 0) { amount = batch / count; label = 'ต้นทุนเฉลี่ย ' + money(amount) + ' บาท/องค์'; }
+    else if (unit > 0) { amount = unit; label = 'ต้นทุน ' + money(amount) + ' บาท/องค์'; }
+    else if (batch > 0) { label = 'ระบุจำนวนสร้างเพื่อคำนวณต้นทุนเฉลี่ย'; }
+    preview.textContent = label;
+  };
+  const clearOther = (source,target) => source.addEventListener('input',()=>{if(source.value && Number(source.value)>0)target.value='';updateCostPreview();});
+  clearOther(cost,batchCost); clearOther(batchCost,cost); qty.addEventListener('input',updateCostPreview);
+  updateCostPreview();
   remove.addEventListener('click', () => { if ($('variantRows').children.length > 1) row.remove(); });
-  row.append(name, qty, price, cost, batchCost, remove); $('variantRows').append(row);
+  row.append(name, qty, price, cost, batchCost, preview, remove); $('variantRows').append(row);
 }
 function openAmuletDialog(item = null) {
   editingAmuletId = item?.id || null;
@@ -271,7 +281,9 @@ async function renderAmulets() {
     (item.variants || []).forEach(variant => {
       const line = document.createElement('p'); line.className = 'variant-summary';
       const price = Number(variant.bookingPrice || 0).toLocaleString('th-TH', {minimumFractionDigits:2,maximumFractionDigits:2});
-      line.textContent = `${variant.name} · สร้าง ${variant.quantity || 0} · จอง ฿${price}`;
+      const unitCost = Number(variant.unitCost || 0);
+      const costText = unitCost > 0 ? ` · ต้นทุน ${money(unitCost)} บาท/องค์` : '';
+      line.textContent = `${variant.name} · สร้าง ${variant.quantity || 0} · จอง ฿${price}${costText}`;
       info.append(line);
     });
     if (item.description) { const desc = document.createElement('p'); desc.className = 'amulet-description'; desc.textContent = item.description; info.append(desc); }
