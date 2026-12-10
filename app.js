@@ -231,14 +231,22 @@ function addVariantRow(variant = {}) {
   const preview = document.createElement('small'); preview.className = 'variant-cost-preview';
   const updateCostPreview = () => {
     const count = Number(qty.value || 0), unit = Number(cost.value || 0), batch = Number(batchCost.value || 0);
-    let amount = 0, label = 'ยังไม่ได้ระบุต้นทุน';
-    if (batch > 0 && count > 0) { amount = batch / count; label = 'ต้นทุนเฉลี่ย ' + money(amount) + ' บาท/องค์'; }
-    else if (unit > 0) { amount = unit; label = 'ต้นทุน ' + money(amount) + ' บาท/องค์'; }
-    else if (batch > 0) { label = 'ระบุจำนวนสร้างเพื่อคำนวณต้นทุนเฉลี่ย'; }
-    preview.textContent = label;
+    if (batch > 0) {
+      cost.readOnly = true;
+      cost.placeholder = 'คำนวณอัตโนมัติ';
+      cost.value = count > 0 ? (batch / count).toFixed(2).replace(/\\.00$/, '') : '';
+      preview.textContent = count > 0
+        ? 'คำนวณแล้ว: ' + money(batch / count) + ' บาท/องค์ (ต้นทุนรวม ' + money(batch) + ' บาท)'
+        : 'กรอกจำนวนสร้างเพื่อคำนวณต้นทุนต่อองค์';
+    } else {
+      cost.readOnly = false;
+      cost.placeholder = 'ต้นทุน/องค์ (บาท)';
+      preview.textContent = unit > 0 ? 'ต้นทุนต่อองค์ ' + money(unit) + ' บาท' : 'กรอกต้นทุนต่อองค์ หรือกรอกต้นทุนรวมทั้งรุ่น';
+    }
   };
-  const clearOther = (source,target) => source.addEventListener('input',()=>{if(source.value && Number(source.value)>0)target.value='';updateCostPreview();});
-  clearOther(cost,batchCost); clearOther(batchCost,cost); qty.addEventListener('input',updateCostPreview);
+  cost.addEventListener('input', () => { if (!cost.readOnly && Number(cost.value) > 0) batchCost.value = ''; updateCostPreview(); });
+  batchCost.addEventListener('input', updateCostPreview);
+  qty.addEventListener('input', updateCostPreview);
   updateCostPreview();
   remove.addEventListener('click', () => { if ($('variantRows').children.length > 1) row.remove(); });
   row.append(name, qty, price, cost, batchCost, preview, remove); $('variantRows').append(row);
