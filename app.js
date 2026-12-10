@@ -203,8 +203,10 @@ document.querySelectorAll('[data-feature]').forEach(button => button.addEventLis
     $('financeCenterLabel').textContent = `หัวศูนย์: ${$('activeCenterName').textContent}`;
     showScreen('financeScreen'); await renderFinance(); return;
   }
-  const names = { reports:'รายงาน' };
-  showMessage(`กำลังเตรียม${names[button.dataset.feature]}`, 'เมนูนี้ยังอยู่ในแผนพัฒนาระยะถัดไป');
+  if (button.dataset.feature === 'reports') {
+    $('reportCenterLabel').textContent = `หัวศูนย์: ${$('activeCenterName').textContent}`;
+    showScreen('reportScreen'); await renderSettlementReport(); return;
+  }
 }));
 
 let editingAmuletId = null;
@@ -604,7 +606,49 @@ $('paymentForm').addEventListener('submit',async e=>{
  catch{showMessage('บันทึกไม่สำเร็จ','ไม่สามารถบันทึกรายการรับเงินได้ กรุณาลองอีกครั้ง');}
 });
 
-window.addEventListener('online', updateConnection);
+
+async function renderSettlementReport(){
+ if(!db||!activeCenterId)return;
+ const [orders,campaigns,allPayments]=await Promise.all([
+  getOrdersForCenter(),getCampaignsForCenter(),
+  new Promise((resolve,reject)=>{const r=paymentStore().index('centerId').getAll(activeCenterId);r.onsuccess=()=>resolve(r.result.filter(p=>p.status!=='void'));r.onerror=()=>reject(r.error);})
+ ]);
+ const validOrders=orders.filter(o=>o.status!=='cancelled');
+ const paidByOrder=new Map();
+ for(const p of allPayments)paidByOrder.set(p.orderId,(paidByOrder.get(p.orderId)||0)+Number(p.amount||0));
+ const gross=validOrders.reduce((sum,o)=>sum+Number(o.total||0),0);
+ const share=validOrders.reduce((sum,o)=>sum+Number(o.shareAmount??(Number(o.total||0)*Number(o.sharePercent||0)/100)),0);
+ const customerDue=validOrders.reduce((sum,o)=>sum+Math.max(0,Number(o.total||0)-(paidByOrder.get(o.id)||0)),0);
+ $('reportGrossTotal').textContent='฿'+money(gross);
+ $('reportShareTotal').textContent='฿'+money(share);
+ $('reportCenterDue').textContent='฿'+money(gross-share);
+ $('reportCustomerDue').textContent='฿'+money(customerDue);
+ const grouped=new Map();
+ for(const o of validOrders){
+  const key=o.campaignId||o.campaignName||'unknown';
+  if(!grouped.has(key))grouped.set(key,{campaignId:o.campaignId,name:o.campaignName||'ไม่ระบุรอบ',amuletName:o.amuletName||'',variantName:o.variantName||'',quantity:0,gross:0,share:0,customerPaid:0,customerDue:0,sharePercent:Number(o.sharePercent||0)});
+  const row=grouped.get(key),total=Number(o.total||0),received=paidByOrder.get(o.id)||0;
+  row.quantity+=Number(o.quantity||0);row.gross+=total;
+  row.share+=Number(o.shareAmount??(total*Number(o.sharePercent||0)/100));
+  row.customerPaid+=received;row.customerDue+=Math.max(0,total-received);
+ }
+ const rows=[...grouped.values()].sort((a,b)=>a.name.localeCompare(b.name,'th'));
+ $('reportRowCount').textContent=rows.length+' รอบ';
+ const list=$('reportList');list.replaceChildren();
+ if(!rows.length){const empty=document.createElement('div');empty.className='empty-state';empty.textContent='ยังไม่มีรายการจองสำหรับสรุปยอด';list.append(empty);return;}
+ for(const row of rows){
+  const card=document.createElement('article');card.className='report-card';
+  const title=document.createElement('strong');title.textContent=row.name;
+  const detail=document.createElement('small');detail.textContent=[row.amuletName,row.variantName].filter(Boolean).join(' · ');
+  const qty=document.createElement('p');qty.textContent='ขายได้ '+row.quantity.toLocaleString('th-TH')+' องค์ · ส่วนแบ่ง '+row.sharePercent.toLocaleString('th-TH')+'%';
+  const grossLine=document.createElement('p');grossLine.textContent='ยอดขาย ฿'+money(row.gross)+' · ส่วนแบ่งเรา ฿'+money(row.share);
+  const centerLine=document.createElement('p');centerLine.className='report-center-amount';centerLine.textContent='ยอดต้องส่งหัวศูนย์ ฿'+money(row.gross-row.share);
+  const paidLine=document.createElement('small');paidLine.textContent='รับจากลูกค้า ฿'+money(row.customerPaid)+' · ลูกค้าค้าง ฿'+money(row.customerDue);
+  card.append(title,detail,qty,grossLine,centerLine,paidLine);list.append(card);
+ }
+}
+$('backToReportDashboard').addEventListener('click',()=>showScreen('dashboardScreen'));
+\nwindow.addEventListener('online', updateConnection);
 window.addEventListener('offline', updateConnection);
 function updateConnection() { $('connectionText').textContent = navigator.onLine ? 'พร้อมใช้งาน' : 'ออฟไลน์'; }
 updateConnection();
