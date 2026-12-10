@@ -15,7 +15,7 @@
  function addPanel(){
   const screen=$('financeScreen');if(!screen||$('extraFinancePanel'))return;
   const panel=document.createElement('section');panel.id='extraFinancePanel';panel.style.cssText='margin-top:24px;border-top:1px solid #e7ebf0;padding-top:18px';
-  panel.innerHTML='<div class="section-heading"><h2>ค่าใช้จ่ายของหัวศูนย์</h2><button type="button" class="primary-button" id="addExpenseBtn">＋ เพิ่มค่าใช้จ่าย</button></div><div id="expenseList" class="customer-list"></div><p class="customer-footnote">ค่าใช้จ่ายจะถูกนำไปหักในการคำนวณกำไรสุทธิของหัวศูนย์</p>';
+  panel.innerHTML='<div class="section-heading"><h2>ค่าใช้จ่ายของหัวศูนย์</h2><button type="button" class="primary-button" id="addExpenseBtn">＋ เพิ่มค่าใช้จ่าย</button></div><div id="expenseList" class="customer-list"></div><p class="customer-footnote">ค่าใช้จ่ายจะถูกนำไปหักในการคำนวณกำไรสุทธิของหัวศูนย์</p><div class="section-heading" style="margin-top:22px"><h2>รายการยกเลิกที่ยังมีเงินรับ</h2></div><div id="cancelledRefundList" class="customer-list"></div>';
   screen.append(panel);
   $('addExpenseBtn').onclick=async()=>{
    const title=prompt('ระบุรายการค่าใช้จ่าย');if(title===null)return;
@@ -43,8 +43,10 @@
    del.onclick=async()=>{if(!confirm('ลบค่าใช้จ่ายรายการนี้หรือไม่?'))return;const tx=db.transaction('expenses','readwrite');tx.objectStore('expenses').delete(row.id);await txDone(tx);await audit('expense_delete',row.title);await render();window.refreshDashboard?.();};
    card.append(info,del);list.append(card);
   }
+  const allOrders=await all('orders');
+  const cancelledList=$('cancelledRefundList');if(cancelledList){cancelledList.replaceChildren();const cancelled=allOrders.filter(o=>o.status==='cancelled');let found=0;for(const order of cancelled){const pays=(await all('payments')).filter(p=>p.orderId===order.id&&p.status!=='void');const net=pays.reduce((s,p)=>s+Number(p.amount||0),0);if(net<=0)continue;found++;const card=document.createElement('article');card.className='order-card';const title=document.createElement('strong');title.textContent=order.orderNo+' · '+order.customerName;const detail=document.createElement('p');detail.textContent='ยกเลิกแล้ว · เงินรับสุทธิ ฿'+money(net);const btn=document.createElement('button');btn.className='text-button danger';btn.textContent='บันทึกคืนเงิน';btn.onclick=()=>refund(order);card.append(title,detail,btn);cancelledList.append(card);}if(!found){const empty=document.createElement('div');empty.className='empty-state';empty.textContent='ไม่มีรายการยกเลิกที่มียอดรับเงินคงเหลือ';cancelledList.append(empty);}}
   const cards=[...$('financeOrderList').querySelectorAll('.order-card')];
-  const orders=(await all('orders')).filter(o=>o.status!=='cancelled');
+  const orders=allOrders.filter(o=>o.status!=='cancelled');
   for(const card of cards){
    const label=card.querySelector('strong')?.textContent||'';
    const order=orders.find(o=>(o.orderNo+' · '+o.customerName)===label);
