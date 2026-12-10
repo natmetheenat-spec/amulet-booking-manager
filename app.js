@@ -72,9 +72,36 @@ function openCenter(center) {
   showScreen('dashboardScreen');
   refreshDashboard();
 }
-function refreshDashboard() {
-  // Booking and accounting totals remain zero until their transaction screens are implemented.
-  ['bookingTotal','receivedTotal','outstandingTotal','profitTotal'].forEach(id => $(id).textContent = '฿0');
+async function refreshDashboard() {
+  if (!db || !activeCenterId) return;
+  try {
+    const orders = (await getOrdersForCenter()).filter(order => order.status !== 'cancelled');
+    const orderIds = new Set(orders.map(order => order.id));
+    const payments = await new Promise((resolve, reject) => {
+      const request = paymentStore().index('centerId').getAll(activeCenterId);
+      request.onsuccess = () => resolve(request.result.filter(payment =>
+        payment.status === 'received' && orderIds.has(payment.orderId)
+      ));
+      request.onerror = () => reject(request.error);
+    });
+    const bookingTotal = orders.reduce((sum, order) => sum + Number(order.total || 0), 0);
+    const receivedTotal = payments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+    const outstandingTotal = orders.reduce((sum, order) => {
+      const receivedForOrder = payments
+        .filter(payment => payment.orderId === order.id)
+        .reduce((amount, payment) => amount + Number(payment.amount || 0), 0);
+      return sum + Math.max(0, Number(order.total || 0) - receivedForOrder);
+    }, 0);
+    $('bookingTotal').textContent = '฿' + money(bookingTotal);
+    $('receivedTotal').textContent = '฿' + money(receivedTotal);
+    $('outstandingTotal').textContent = '฿' + money(outstandingTotal);
+    // Net profit is intentionally not estimated until expense and delivery-cost
+    // allocation workflows exist; showing zero would incorrectly imply no profit.
+    $('profitTotal').textContent = '—';
+  } catch (error) {
+    console.error('Dashboard refresh failed', error);
+    showMessage('โหลดภาพรวมไม่สำเร็จ', 'ไม่สามารถคำนวณยอดของหัวศูนย์นี้ได้ กรุณาลองเปิดหน้าภาพรวมอีกครั้ง');
+  }
 }
 function showMessage(title, body) {
   $('messageTitle').textContent = title; $('messageBody').textContent = body;
@@ -579,7 +606,7 @@ async function renderFinance(){
 async function showPaymentHistory(order){
  const payments=await getPaymentsForOrder(order.id);
  const lines=payments.sort((a,b)=>(a.createdAt||0)-(b.createdAt||0)).map(p=>`${p.paymentDate||'-'} · ฿${money(p.amount)} · ${({cash:'เงินสด',transfer:'โอนเงิน',other:'อื่น ๆ',deposit:'มัดจำ'}[p.method]||p.method||'-')}${p.note?' · '+p.note:''}`);
- showMessage('ประวัติรับเงิน '+order.orderNo,lines.length?lines.join('\\n'):'ยังไม่มีรายการรับเงิน');
+ showMessage('ประวัติรับเงิน '+order.orderNo,lines.length?lines.join('\n'):'ยังไม่มีรายการรับเงิน');
 }
 function openPaymentDialog(order,due){
  payingOrderId=order.id;$('paymentForm').reset();
