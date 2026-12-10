@@ -1,5 +1,5 @@
 const DB_NAME = 'amulet-booking-manager';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 let db;
 let activeCenterId = null;
 
@@ -12,14 +12,15 @@ openRequest.onupgradeneeded = (event) => {
     store.createIndex('createdAt', 'createdAt');
   }
   // These stores are reserved for the next development stages.
-  for (const name of ['customers', 'amulets', 'campaigns', 'orders', 'payments', 'expenses']) {
+  for (const name of ['customers', 'amulets', 'campaigns', 'orders', 'payments', 'expenses', 'refunds', 'auditLogs']) {
     if (!database.objectStoreNames.contains(name)) {
       const store = database.createObjectStore(name, { keyPath: 'id' });
       store.createIndex('centerId', 'centerId');
     }
   }
+  if (!database.objectStoreNames.contains('settings')) database.createObjectStore('settings', { keyPath: 'id' });
 };
-openRequest.onsuccess = (event) => { db = event.target.result; renderCenters(); };
+openRequest.onsuccess = (event) => { db = event.target.result; window.appDatabase = db; window.dispatchEvent(new Event('appdbready')); renderCenters(); };
 openRequest.onerror = () => showMessage('เปิดฐานข้อมูลไม่ได้', 'เบราว์เซอร์ไม่อนุญาตให้สร้างฐานข้อมูลภายในเครื่อง กรุณาลองเปิดด้วย Chrome รุ่นปัจจุบัน');
 
 function transaction(storeName, mode = 'readonly') {
