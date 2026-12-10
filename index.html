@@ -51,6 +51,15 @@
         <p class="customer-footnote">ข้อมูลรุ่นพระและเนื้อพระแยกเฉพาะหัวศูนย์ที่กำลังใช้งาน</p>
       </section>
 
+      <section id="campaignScreen" class="screen hidden">
+        <button class="back-button" id="backToCampaignDashboard">‹ <span>กลับหน้าภาพรวม</span></button>
+        <div class="page-heading"><p class="eyebrow">จัดการรอบรับจอง</p><h1>ระบบเปิดจอง</h1><p class="muted" id="campaignCenterLabel"></p></div>
+        <div class="customer-toolbar"><input id="campaignSearch" type="search" placeholder="ค้นหาชื่อรอบ รุ่นพระ หรือสถานะ" aria-label="ค้นหารอบเปิดจอง"><button class="primary-button" id="addCampaignBtn">＋ สร้างรอบเปิดจอง</button></div>
+        <div class="section-heading"><h2>รอบเปิดจอง</h2><span id="campaignCount" class="count">0 รอบ</span></div>
+        <div id="campaignList" class="customer-list"></div>
+        <p class="customer-footnote">รอบเปิดจองแยกตามหัวศูนย์ ราคาจองจะบันทึกเป็นข้อมูล ณ วันที่สร้างรอบ</p>
+      </section>
+
       <section id="dashboardScreen" class="screen hidden">
         <button class="back-button" id="backToCenters">‹ <span>เปลี่ยนหัวศูนย์</span></button>
         <div class="dashboard-title"><div><p class="eyebrow">ภาพรวมศูนย์จอง</p><h1 id="activeCenterName">หัวศูนย์</h1></div><div class="center-avatar">ศ</div></div>
@@ -73,7 +82,7 @@
         <div class="bottom-note">ข้อมูลของหัวศูนย์นี้ถูกแยกจากหัวศูนย์อื่น</div>
       </section>
     </main>
-    <footer>AMULET BOOKING MANAGER <span>•</span> เวอร์ชันทดลอง 0.3</footer>
+    <footer>AMULET BOOKING MANAGER <span>•</span> เวอร์ชันทดลอง 0.4</footer>
   </div>
 
   <dialog id="customerDialog" class="modal">
@@ -102,6 +111,22 @@
       <label for="amuletDescription">รายละเอียด / หมายเหตุ</label><textarea id="amuletDescription" rows="2" maxlength="500" placeholder="รายละเอียดเพิ่มเติม"></textarea>
       <p class="form-hint">ราคาจองและต้นทุนกรอกเป็นบาท จำนวนสร้างเป็นองค์</p>
       <div class="modal-actions"><button type="button" class="secondary-button" id="cancelAmuletDialog">ยกเลิก</button><button type="submit" class="primary-button">บันทึกข้อมูล</button></div>
+    </form>
+  </dialog>
+  <dialog id="campaignDialog" class="modal">
+    <form id="campaignForm" method="dialog">
+      <div class="modal-head"><div><p class="eyebrow">ข้อมูลประจำหัวศูนย์</p><h2 id="campaignDialogTitle">สร้างรอบเปิดจอง</h2></div><button type="button" class="close-button" id="closeCampaignDialog">×</button></div>
+      <label for="campaignName">ชื่อรอบเปิดจอง <b>*</b></label><input id="campaignName" maxlength="120" placeholder="เช่น รอบจองรอบที่ 1" required>
+      <label for="campaignVariant">เลือกรุ่นพระและเนื้อพระ <b>*</b></label><select id="campaignVariant" required><option value="">กำลังโหลดข้อมูล...</option></select>
+      <p id="campaignVariantInfo" class="form-hint"></p>
+      <label for="campaignOpenDate">วันเปิดจอง <b>*</b></label><input id="campaignOpenDate" type="date" required>
+      <label for="campaignCloseDate">วันปิดจอง <b>*</b></label><input id="campaignCloseDate" type="date" required>
+      <label for="campaignPrice">ราคาจองต่อองค์ (บาท) <b>*</b></label><input id="campaignPrice" type="number" min="0" step="0.01" inputmode="decimal" required>
+      <label for="campaignLimit">จำกัดจำนวนจอง (องค์)</label><input id="campaignLimit" type="number" min="1" step="1" inputmode="numeric" placeholder="เว้นว่างหากไม่จำกัด">
+      <label for="campaignStatus">สถานะรอบ</label><select id="campaignStatus"><option value="draft">ฉบับร่าง</option><option value="open">เปิดจอง</option><option value="closed">ปิดจอง</option></select>
+      <label for="campaignNote">หมายเหตุ</label><textarea id="campaignNote" rows="2" maxlength="500" placeholder="เงื่อนไขหรือรายละเอียดเพิ่มเติม"></textarea>
+      <p class="form-hint">ระบบนี้บันทึกรอบเปิดจองก่อน ยังไม่รับรายการจองหรือรับชำระเงินในขั้นตอนนี้</p>
+      <div class="modal-actions"><button type="button" class="secondary-button" id="cancelCampaignDialog">ยกเลิก</button><button type="submit" class="primary-button">บันทึกรอบเปิดจอง</button></div>
     </form>
   </dialog>
   <dialog id="centerDialog" class="modal">
