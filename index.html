@@ -163,6 +163,8 @@
       <label for="campaignOpenDate">วันเปิดจอง <b>*</b></label><input id="campaignOpenDate" type="date" required>
       <label for="campaignCloseDate">วันปิดจอง <b>*</b></label><input id="campaignCloseDate" type="date" required>
       <label for="campaignPrice">ราคาจองต่อองค์ (บาท) <b>*</b></label><input id="campaignPrice" type="number" min="0" step="0.01" inputmode="decimal" required>
+      <label for="campaignSharePercent">เปอร์เซ็นต์ส่วนแบ่งของเรา (%) <b>*</b></label><input id="campaignSharePercent" type="number" min="0" max="100" step="0.01" inputmode="decimal" value="0" required>
+      <p class="form-hint">คิดจากราคาจองต่อองค์ คูณจำนวนที่ขายได้ แล้วคูณเปอร์เซ็นต์ส่วนแบ่งของรุ่นนี้</p>
       <label for="campaignLimit">จำกัดจำนวนจอง (องค์)</label><input id="campaignLimit" type="number" min="1" step="1" inputmode="numeric" placeholder="เว้นว่างหากไม่จำกัด">
       <label for="campaignStatus">สถานะรอบ</label><select id="campaignStatus"><option value="draft">ฉบับร่าง</option><option value="open">เปิดจอง</option><option value="closed">ปิดจอง</option></select>
       <label for="campaignNote">หมายเหตุ</label><textarea id="campaignNote" rows="2" maxlength="500" placeholder="เงื่อนไขหรือรายละเอียดเพิ่มเติม"></textarea>
