@@ -2,6 +2,7 @@ const DB_NAME = 'amulet-booking-manager';
 const DB_VERSION = 2;
 let db;
 let activeCenterId = null;
+window.getActiveCenterId = () => activeCenterId;
 
 const $ = (id) => document.getElementById(id);
 const openRequest = indexedDB.open(DB_NAME, DB_VERSION);
@@ -97,8 +98,13 @@ async function refreshDashboard() {
     $('bookingTotal').textContent = '฿' + money(booking);
     $('receivedTotal').textContent = '฿' + money(received);
     $('outstandingTotal').textContent = '฿' + money(outstanding);
-    $('profitTotal').textContent = 'ยังไม่คำนวณ';
-    $('profitTotal').nextElementSibling.textContent = 'ต้องผูกต้นทุนกับรายการจองก่อน';
+    const delivered = orders.filter(order => order.status === 'delivered');
+    const deliveredShare = delivered.reduce((sum, order) => sum + Number(order.shareAmount || 0), 0);
+    const deliveredCost = delivered.reduce((sum, order) => sum + Number(order.costAmount || 0), 0);
+    const expenses = await new Promise((resolve, reject) => { const req = transaction('expenses').index('centerId').getAll(activeCenterId); req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error); });
+    const expenseTotal = expenses.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+    $('profitTotal').textContent = '฿' + money(deliveredShare - deliveredCost - expenseTotal);
+    $('profitTotal').nextElementSibling.textContent = 'ส่วนแบ่งจากรายการส่งมอบ หักต้นทุนและค่าใช้จ่าย';
   } catch (error) {
     console.error('Dashboard refresh failed', error);
     showMessage('โหลดภาพรวมไม่สำเร็จ', 'ไม่สามารถอ่านยอดจองและยอดรับเงินจริงได้ กรุณาลองเปิดหน้าภาพรวมอีกครั้ง');
@@ -492,7 +498,7 @@ $('campaignForm').addEventListener('submit',async event=>{
   const campaign={
     id:editingCampaignId||crypto.randomUUID(),centerId:activeCenterId,
     name:$('campaignName').value.trim(),amuletId:option.amuletId,amuletName:option.amuletName,
-    variantName:option.variantName,bookingPrice:Number($('campaignPrice').value||0),
+    variantName:option.variantName,bookingPrice:Number($('campaignPrice').value||0),unitCost:Number(option.unitCost||0),
     sharePercent:Number($('campaignSharePercent').value||0),
     openDate,closeDate,limit:$('campaignLimit').value===''?null:Number($('campaignLimit').value),
     status:$('campaignStatus').value,note:$('campaignNote').value.trim(),
@@ -556,7 +562,7 @@ $('orderForm').addEventListener('submit',async e=>{
  if(!Number.isInteger(quantity)||quantity<1||unitPrice<0||deposit<0||deposit>total){showMessage('ตัวเลขไม่ถูกต้อง','ตรวจสอบจำนวน ราคา และเงินมัดจำ');return;}
  const all=await getOrdersForCenter();const booked=all.filter(o=>o.campaignId===campaign.id&&o.status!=='cancelled'&&o.id!==editingOrderId).reduce((s,o)=>s+Number(o.quantity||0),0);
  if(campaign.limit&&booked+quantity>campaign.limit){showMessage('จำนวนจองเกินกำหนด',`รอบนี้จำกัด ${campaign.limit} องค์ จองแล้ว ${booked} องค์`);return;}
- const old=all.find(o=>o.id===editingOrderId);const order={id:editingOrderId||crypto.randomUUID(),centerId:activeCenterId,orderNo:old?.orderNo||`BK-${new Date().getFullYear()+543}-${String(Date.now()).slice(-6)}`,campaignId:campaign.id,campaignName:campaign.name,amuletId:campaign.amuletId,amuletName:campaign.amuletName,variantName:campaign.variantName,customerId:customer.id,customerName:customer.name,customerPhone:customer.phone||'',quantity,unitPrice,total,sharePercent:old?.sharePercent??Number(campaign.sharePercent||0),shareAmount:Number((total*(old?.sharePercent??Number(campaign.sharePercent||0))/100).toFixed(2)),orderDate:old?.orderDate||new Date().toISOString().slice(0,10),status:$('orderStatus').value,note:$('orderNote').value.trim(),createdAt:old?.createdAt||Date.now(),updatedAt:Date.now()};
+ const old=all.find(o=>o.id===editingOrderId);const order={id:editingOrderId||crypto.randomUUID(),centerId:activeCenterId,orderNo:old?.orderNo||`BK-${new Date().getFullYear()+543}-${String(Date.now()).slice(-6)}`,campaignId:campaign.id,campaignName:campaign.name,amuletId:campaign.amuletId,amuletName:campaign.amuletName,variantName:campaign.variantName,customerId:customer.id,customerName:customer.name,customerPhone:customer.phone||'',quantity,unitPrice,total,unitCost:Number(old?.unitCost??campaign.unitCost??0),costAmount:Number((quantity*Number(old?.unitCost??campaign.unitCost??0)).toFixed(2)),sharePercent:old?.sharePercent??Number(campaign.sharePercent||0),shareAmount:Number((total*(old?.sharePercent??Number(campaign.sharePercent||0))/100).toFixed(2)),orderDate:old?.orderDate||new Date().toISOString().slice(0,10),status:$('orderStatus').value,note:$('orderNote').value.trim(),createdAt:old?.createdAt||Date.now(),updatedAt:Date.now()};
  try{await putRecord('orders',order);if(!old&&deposit>0)await putRecord('payments',{id:crypto.randomUUID(),centerId:activeCenterId,orderId:order.id,orderNo:order.orderNo,amount:deposit,paymentDate:new Date().toISOString().slice(0,10),method:'deposit',note:'มัดจำตอนสร้างรายการจอง',status:'received',createdAt:Date.now()});$('orderDialog').close();await renderOrders();await refreshDashboard();}
  catch{showMessage('บันทึกไม่สำเร็จ','ไม่สามารถบันทึกรายการจองได้ กรุณาลองอีกครั้ง');}
 });
