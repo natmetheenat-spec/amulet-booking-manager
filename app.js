@@ -115,7 +115,7 @@ function deleteCustomer(id) {
   });
 }
 function showScreen(id) {
-  ['centerScreen','dashboardScreen','customerScreen','amuletScreen'].forEach(screenId => $(screenId).classList.toggle('hidden', screenId !== id));
+  ['centerScreen','dashboardScreen','customerScreen','amuletScreen','campaignScreen'].forEach(screenId => $(screenId).classList.toggle('hidden', screenId !== id));
 }
 async function renderCustomers() {
   if (!db || !activeCenterId) return;
@@ -186,6 +186,13 @@ document.querySelectorAll('[data-feature]').forEach(button => button.addEventLis
     $('amuletSearch').value = '';
     showScreen('amuletScreen');
     await renderAmulets();
+    return;
+  }
+  if (button.dataset.feature === 'campaigns') {
+    $('campaignCenterLabel').textContent = `หัวศูนย์: ${$('activeCenterName').textContent}`;
+    $('campaignSearch').value = '';
+    showScreen('campaignScreen');
+    await renderCampaigns();
     return;
   }
   const names = { campaigns:'ระบบเปิดจอง', orders:'รายการจอง', finance:'ระบบการเงิน', reports:'รายงาน' };
@@ -296,6 +303,130 @@ $('amuletForm').addEventListener('submit', async event => {
     await new Promise((resolve,reject) => { const req = amuletStore('readwrite').put(item); req.onsuccess = resolve; req.onerror = () => reject(req.error); });
     $('amuletDialog').close(); await renderAmulets();
   } catch { showMessage('บันทึกไม่สำเร็จ','ไม่สามารถบันทึกทะเบียนรุ่นพระได้ กรุณาลองอีกครั้ง'); }
+});
+
+
+let editingCampaignId = null;
+function campaignStore(mode = 'readonly') { return transaction('campaigns', mode); }
+function getCampaignsForCenter() {
+  return new Promise((resolve,reject) => {
+    const req = campaignStore().index('centerId').getAll(activeCenterId);
+    req.onsuccess = () => resolve(req.result.sort((a,b) => (b.createdAt || 0) - (a.createdAt || 0)));
+    req.onerror = () => reject(req.error);
+  });
+}
+async function getAmuletVariantOptions() {
+  const amulets = await getAmuletsForCenter();
+  return amulets.flatMap(amulet => (amulet.variants || []).map(variant => ({
+    amuletId: amulet.id, amuletName: amulet.name, temple: amulet.temple || '',
+    variantName: variant.name, bookingPrice: Number(variant.bookingPrice || 0),
+    quantity: Number(variant.quantity || 0), unitCost: Number(variant.unitCost || 0)
+  })));
+}
+async function populateCampaignVariants(selectedKey = '') {
+  const select = $('campaignVariant');
+  select.replaceChildren();
+  const options = await getAmuletVariantOptions();
+  window.campaignVariantOptions = options;
+  const placeholder = document.createElement('option'); placeholder.value = ''; placeholder.textContent = options.length ? 'เลือกพระและเนื้อพระ' : 'ยังไม่มีรุ่นพระ กรุณาเพิ่มทะเบียนรุ่นพระก่อน'; select.append(placeholder);
+  options.forEach((item,index) => {
+    const option = document.createElement('option'); option.value = String(index);
+    option.textContent = `${item.amuletName} — ${item.variantName} (จอง ฿${item.bookingPrice.toLocaleString('th-TH')})`;
+    if (`${item.amuletId}::${item.variantName}` === selectedKey) option.selected = true;
+    select.append(option);
+  });
+  select.disabled = options.length === 0;
+  updateCampaignVariantInfo();
+}
+function updateCampaignVariantInfo() {
+  const item = window.campaignVariantOptions?.[Number($('campaignVariant').value)];
+  $('campaignVariantInfo').textContent = item ? `จำนวนสร้าง ${item.quantity.toLocaleString('th-TH')} องค์ · ต้นทุน/องค์ ฿${item.unitCost.toLocaleString('th-TH')} · ราคาจองแนะนำ ฿${item.bookingPrice.toLocaleString('th-TH')}` : '';
+  if (item && !$('campaignPrice').dataset.userEdited) $('campaignPrice').value = item.bookingPrice;
+}
+async function openCampaignDialog(campaign = null) {
+  editingCampaignId = campaign?.id || null;
+  $('campaignForm').reset();
+  $('campaignDialogTitle').textContent = campaign ? 'แก้ไขรอบเปิดจอง' : 'สร้างรอบเปิดจอง';
+  $('campaignPrice').dataset.userEdited = '';
+  await populateCampaignVariants(campaign ? `${campaign.amuletId}::${campaign.variantName}` : '');
+  if (campaign) {
+    const idx = (window.campaignVariantOptions || []).findIndex(x => x.amuletId === campaign.amuletId && x.variantName === campaign.variantName);
+    if (idx >= 0) $('campaignVariant').value = String(idx);
+    $('campaignName').value = campaign.name || '';
+    $('campaignOpenDate').value = campaign.openDate || '';
+    $('campaignCloseDate').value = campaign.closeDate || '';
+    $('campaignPrice').value = campaign.bookingPrice ?? '';
+    $('campaignPrice').dataset.userEdited = '1';
+    $('campaignLimit').value = campaign.limit ?? '';
+    $('campaignStatus').value = campaign.status || 'draft';
+    $('campaignNote').value = campaign.note || '';
+    updateCampaignVariantInfo();
+  }
+  $('campaignDialog').showModal();
+}
+function campaignStatusLabel(campaign) {
+  if (campaign.status === 'closed') return 'ปิดจอง';
+  if (campaign.status === 'draft') return 'ฉบับร่าง';
+  const today = new Date().toISOString().slice(0,10);
+  if (campaign.openDate && today < campaign.openDate) return 'รอเปิดจอง';
+  if (campaign.closeDate && today > campaign.closeDate) return 'หมดเขต';
+  return 'เปิดจอง';
+}
+async function renderCampaigns() {
+  if (!db || !activeCenterId) return;
+  const query = $('campaignSearch').value.trim().toLocaleLowerCase('th');
+  const campaigns = await getCampaignsForCenter();
+  const filtered = campaigns.filter(c => [c.name,c.amuletName,c.variantName,c.note,campaignStatusLabel(c)].some(v => String(v || '').toLocaleLowerCase('th').includes(query)));
+  $('campaignCount').textContent = `${filtered.length} รอบ`;
+  const list = $('campaignList'); list.replaceChildren();
+  if (!filtered.length) {
+    const empty = document.createElement('div'); empty.className = 'empty-state';
+    const strong = document.createElement('strong'); strong.textContent = query ? 'ไม่พบรอบเปิดจองที่ค้นหา' : 'ยังไม่มีรอบเปิดจอง';
+    const p = document.createElement('p'); p.textContent = 'กด “สร้างรอบเปิดจอง” เพื่อกำหนดวันและราคาจอง';
+    empty.append(strong,p); list.append(empty); return;
+  }
+  filtered.forEach(c => {
+    const card = document.createElement('article'); card.className = 'campaign-card';
+    const top = document.createElement('div'); top.className = 'campaign-card-top';
+    const title = document.createElement('strong'); title.textContent = c.name;
+    const status = document.createElement('span'); status.className = 'campaign-status'; status.textContent = campaignStatusLabel(c);
+    top.append(title,status);
+    const details = document.createElement('p'); details.textContent = `${c.amuletName} · ${c.variantName}`;
+    const dates = document.createElement('small'); dates.textContent = `เปิด ${c.openDate || '-'} ถึง ${c.closeDate || '-'} · ราคาจอง ฿${Number(c.bookingPrice || 0).toLocaleString('th-TH')}${c.limit ? ` · จำกัด ${c.limit} องค์` : ''}`;
+    card.append(top,details,dates);
+    if (c.note) { const note=document.createElement('p'); note.className='campaign-note'; note.textContent=c.note; card.append(note); }
+    const actions=document.createElement('div'); actions.className='customer-actions';
+    const edit=document.createElement('button'); edit.className='text-button'; edit.textContent='แก้ไข'; edit.addEventListener('click',()=>openCampaignDialog(c));
+    const del=document.createElement('button'); del.className='text-button danger'; del.textContent='ลบ';
+    del.addEventListener('click',async()=>{if(!confirm(`ต้องการลบรอบ “${c.name}” หรือไม่?`))return;try{await new Promise((resolve,reject)=>{const req=campaignStore('readwrite').delete(c.id);req.onsuccess=resolve;req.onerror=()=>reject(req.error);});await renderCampaigns();}catch{showMessage('ลบไม่สำเร็จ','กรุณาลองอีกครั้ง');}});
+    actions.append(edit,del); card.append(actions); list.append(card);
+  });
+}
+$('backToCampaignDashboard').addEventListener('click',()=>showScreen('dashboardScreen'));
+$('addCampaignBtn').addEventListener('click',()=>openCampaignDialog());
+$('closeCampaignDialog').addEventListener('click',()=>$('campaignDialog').close());
+$('cancelCampaignDialog').addEventListener('click',()=>$('campaignDialog').close());
+$('campaignSearch').addEventListener('input',renderCampaigns);
+$('campaignVariant').addEventListener('change',()=>{ $('campaignPrice').dataset.userEdited=''; updateCampaignVariantInfo(); });
+$('campaignPrice').addEventListener('input',()=>{ $('campaignPrice').dataset.userEdited='1'; });
+$('campaignForm').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const option=window.campaignVariantOptions?.[Number($('campaignVariant').value)];
+  if(!option){showMessage('กรุณาเลือกรุ่นพระ','ต้องเลือกพระและเนื้อพระจากทะเบียนก่อนสร้างรอบจอง');return;}
+  const openDate=$('campaignOpenDate').value,closeDate=$('campaignCloseDate').value;
+  if(closeDate<openDate){showMessage('วันที่ไม่ถูกต้อง','วันปิดจองต้องไม่อยู่ก่อนวันเปิดจอง');return;}
+  const existing=editingCampaignId?(await getCampaignsForCenter()).find(c=>c.id===editingCampaignId):null;
+  const campaign={
+    id:editingCampaignId||crypto.randomUUID(),centerId:activeCenterId,
+    name:$('campaignName').value.trim(),amuletId:option.amuletId,amuletName:option.amuletName,
+    variantName:option.variantName,bookingPrice:Number($('campaignPrice').value||0),
+    openDate,closeDate,limit:$('campaignLimit').value===''?null:Number($('campaignLimit').value),
+    status:$('campaignStatus').value,note:$('campaignNote').value.trim(),
+    createdAt:existing?.createdAt||Date.now(),updatedAt:Date.now()
+  };
+  if(!campaign.name){showMessage('กรุณาระบุชื่อรอบ','ใส่ชื่อรอบเปิดจองก่อนบันทึก');return;}
+  try{await new Promise((resolve,reject)=>{const req=campaignStore('readwrite').put(campaign);req.onsuccess=resolve;req.onerror=()=>reject(req.error);});$('campaignDialog').close();await renderCampaigns();}
+  catch{showMessage('บันทึกไม่สำเร็จ','ไม่สามารถบันทึกรอบเปิดจองได้ กรุณาลองอีกครั้ง');}
 });
 
 window.addEventListener('online', updateConnection);
