@@ -69,8 +69,7 @@ function openCenter(center) {
   activeCenterId = center.id;
   $('activeCenterName').textContent = center.name;
   $('todayLabel').textContent = new Intl.DateTimeFormat('th-TH', { dateStyle: 'full' }).format(new Date());
-  $('centerScreen').classList.add('hidden');
-  $('dashboardScreen').classList.remove('hidden');
+  showScreen('dashboardScreen');
   refreshDashboard();
 }
 function refreshDashboard() {
@@ -93,10 +92,97 @@ $('centerForm').addEventListener('submit', async (event) => {
   try { await saveCenter(center); $('centerDialog').close(); await renderCenters(); }
   catch { showMessage('บันทึกไม่สำเร็จ', 'ไม่สามารถบันทึกหัวศูนย์ได้ กรุณาลองอีกครั้ง'); }
 });
-$('backToCenters').addEventListener('click', () => { activeCenterId = null; $('dashboardScreen').classList.add('hidden'); $('centerScreen').classList.remove('hidden'); renderCenters(); });
-document.querySelectorAll('[data-feature]').forEach(button => button.addEventListener('click', () => {
-  const names = { customers:'ทะเบียนลูกค้า', amulets:'ทะเบียนรุ่นพระ', campaigns:'ระบบเปิดจอง', orders:'รายการจอง', finance:'ระบบการเงิน', reports:'รายงาน' };
-  showMessage(`กำลังเตรียม${names[button.dataset.feature]}`, 'เมนูนี้อยู่ในแผนพัฒนาระยะถัดไป ขณะนี้ต้นแบบรองรับการสร้างและเลือกหัวศูนย์ พร้อมแยกฐานข้อมูลตามหัวศูนย์แล้ว');
+$('backToCenters').addEventListener('click', () => { activeCenterId = null; showScreen('centerScreen'); renderCenters(); });
+let editingCustomerId = null;
+function customerStore(mode = 'readonly') { return transaction('customers', mode); }
+function getCustomersForCenter() {
+  return new Promise((resolve, reject) => {
+    const req = customerStore().index('centerId').getAll(activeCenterId);
+    req.onsuccess = () => resolve(req.result.sort((a,b) => a.name.localeCompare(b.name, 'th')));
+    req.onerror = () => reject(req.error);
+  });
+}
+function saveCustomer(customer) {
+  return new Promise((resolve, reject) => {
+    const req = customerStore('readwrite').put(customer);
+    req.onsuccess = () => resolve(); req.onerror = () => reject(req.error);
+  });
+}
+function deleteCustomer(id) {
+  return new Promise((resolve, reject) => {
+    const req = customerStore('readwrite').delete(id);
+    req.onsuccess = () => resolve(); req.onerror = () => reject(req.error);
+  });
+}
+function showScreen(id) {
+  ['centerScreen','dashboardScreen','customerScreen'].forEach(screenId => $(screenId).classList.toggle('hidden', screenId !== id));
+}
+async function renderCustomers() {
+  if (!db || !activeCenterId) return;
+  const query = $('customerSearch').value.trim().toLocaleLowerCase('th');
+  const customers = await getCustomersForCenter();
+  const filtered = customers.filter(c => [c.name,c.phone,c.lineId,c.note].some(v => String(v || '').toLocaleLowerCase('th').includes(query)));
+  $('customerCount').textContent = `${filtered.length} ราย`;
+  const list = $('customerList'); list.replaceChildren();
+  if (!filtered.length) {
+    const empty = document.createElement('div'); empty.className = 'empty-state';
+    const strong = document.createElement('strong'); strong.textContent = query ? 'ไม่พบข้อมูลที่ค้นหา' : 'ยังไม่มีรายชื่อลูกค้า';
+    const p = document.createElement('p'); p.textContent = query ? 'ลองค้นหาด้วยชื่อหรือเบอร์โทรศัพท์อีกครั้ง' : 'กด “เพิ่มลูกค้า” เพื่อเริ่มบันทึกทะเบียนลูกค้า';
+    empty.append(strong,p); list.append(empty); return;
+  }
+  filtered.forEach(customer => {
+    const card = document.createElement('article'); card.className = 'customer-card';
+    const info = document.createElement('div'); info.className = 'customer-info';
+    const name = document.createElement('strong'); name.textContent = customer.name;
+    const details = document.createElement('small'); details.textContent = [customer.phone, customer.lineId ? `LINE: ${customer.lineId}` : ''].filter(Boolean).join(' · ') || 'ยังไม่ได้ระบุช่องทางติดต่อ';
+    info.append(name,details);
+    if (customer.note) { const note = document.createElement('p'); note.textContent = customer.note; info.append(note); }
+    const actions = document.createElement('div'); actions.className = 'customer-actions';
+    const edit = document.createElement('button'); edit.className = 'text-button'; edit.textContent = 'แก้ไข'; edit.addEventListener('click', () => openCustomerDialog(customer));
+    const remove = document.createElement('button'); remove.className = 'text-button danger'; remove.textContent = 'ลบ'; remove.addEventListener('click', async () => {
+      if (!confirm(`ต้องการลบข้อมูลลูกค้า “${customer.name}” หรือไม่?`)) return;
+      try { await deleteCustomer(customer.id); await renderCustomers(); }
+      catch { showMessage('ลบข้อมูลไม่สำเร็จ', 'กรุณาลองอีกครั้ง'); }
+    });
+    actions.append(edit,remove); card.append(info,actions); list.append(card);
+  });
+}
+function openCustomerDialog(customer = null) {
+  editingCustomerId = customer?.id || null;
+  $('customerForm').reset();
+  $('customerDialogTitle').textContent = customer ? 'แก้ไขข้อมูลลูกค้า' : 'เพิ่มลูกค้า';
+  if (customer) {
+    $('customerName').value = customer.name || ''; $('customerPhone').value = customer.phone || '';
+    $('customerLine').value = customer.lineId || ''; $('customerNote').value = customer.note || '';
+  }
+  $('customerDialog').showModal();
+}
+$('backToDashboard').addEventListener('click', () => showScreen('dashboardScreen'));
+$('addCustomerBtn').addEventListener('click', () => openCustomerDialog());
+$('closeCustomerDialog').addEventListener('click', () => $('customerDialog').close());
+$('cancelCustomerDialog').addEventListener('click', () => $('customerDialog').close());
+$('customerSearch').addEventListener('input', renderCustomers);
+$('customerForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const name = $('customerName').value.trim();
+  if (!name || !activeCenterId) return;
+  const customer = { id: editingCustomerId || crypto.randomUUID(), centerId: activeCenterId, name,
+    phone: $('customerPhone').value.trim(), lineId: $('customerLine').value.trim(), note: $('customerNote').value.trim(),
+    createdAt: editingCustomerId ? undefined : Date.now(), updatedAt: Date.now() };
+  if (editingCustomerId) {
+    const existing = (await getCustomersForCenter()).find(c => c.id === editingCustomerId);
+    customer.createdAt = existing?.createdAt || Date.now();
+  }
+  try { await saveCustomer(customer); $('customerDialog').close(); await renderCustomers(); }
+  catch { showMessage('บันทึกไม่สำเร็จ', 'ไม่สามารถบันทึกข้อมูลลูกค้าได้ กรุณาลองอีกครั้ง'); }
+});
+document.querySelectorAll('[data-feature]').forEach(button => button.addEventListener('click', async () => {
+  if (button.dataset.feature === 'customers') {
+    $('customerCenterLabel').textContent = `หัวศูนย์: ${$('activeCenterName').textContent}`;
+    $('customerSearch').value = ''; showScreen('customerScreen'); await renderCustomers(); return;
+  }
+  const names = { amulets:'ทะเบียนรุ่นพระ', campaigns:'ระบบเปิดจอง', orders:'รายการจอง', finance:'ระบบการเงิน', reports:'รายงาน' };
+  showMessage(`กำลังเตรียม${names[button.dataset.feature]}`, 'เมนูนี้ยังอยู่ในแผนพัฒนาระยะถัดไป ขณะนี้สามารถจัดการทะเบียนลูกค้าแยกตามหัวศูนย์ได้แล้ว');
 }));
 window.addEventListener('online', updateConnection);
 window.addEventListener('offline', updateConnection);

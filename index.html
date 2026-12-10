@@ -30,6 +30,18 @@
         <div class="privacy-note"><span class="note-icon">▣</span><div><strong>จัดเก็บข้อมูลในโทรศัพท์เครื่องนี้</strong><p>ต้นแบบนี้ใช้ฐานข้อมูลภายในเบราว์เซอร์ ยังไม่มีการส่งข้อมูลขึ้นอินเทอร์เน็ต</p></div></div>
       </section>
 
+      <section id="customerScreen" class="screen hidden">
+        <button class="back-button" id="backToDashboard">‹ <span>กลับหน้าภาพรวม</span></button>
+        <div class="page-heading"><p class="eyebrow">ทะเบียนข้อมูลลูกค้า</p><h1>ทะเบียนลูกค้า</h1><p class="muted" id="customerCenterLabel"></p></div>
+        <div class="customer-toolbar">
+          <input id="customerSearch" type="search" placeholder="ค้นหาชื่อ เบอร์โทร หรือ LINE ID" aria-label="ค้นหาลูกค้า">
+          <button class="primary-button" id="addCustomerBtn">＋ เพิ่มลูกค้า</button>
+        </div>
+        <div class="section-heading"><h2>รายชื่อลูกค้า</h2><span id="customerCount" class="count">0 ราย</span></div>
+        <div id="customerList" class="customer-list"></div>
+        <p class="customer-footnote">รายชื่อนี้จัดเก็บแยกเฉพาะหัวศูนย์ที่กำลังใช้งาน</p>
+      </section>
+
       <section id="dashboardScreen" class="screen hidden">
         <button class="back-button" id="backToCenters">‹ <span>เปลี่ยนหัวศูนย์</span></button>
         <div class="dashboard-title"><div><p class="eyebrow">ภาพรวมศูนย์จอง</p><h1 id="activeCenterName">หัวศูนย์</h1></div><div class="center-avatar">ศ</div></div>
@@ -52,9 +64,23 @@
         <div class="bottom-note">ข้อมูลของหัวศูนย์นี้ถูกแยกจากหัวศูนย์อื่น</div>
       </section>
     </main>
-    <footer>AMULET BOOKING MANAGER <span>•</span> เวอร์ชันทดลอง 0.1</footer>
+    <footer>AMULET BOOKING MANAGER <span>•</span> เวอร์ชันทดลอง 0.2</footer>
   </div>
 
+  <dialog id="customerDialog" class="modal">
+    <form id="customerForm" method="dialog">
+      <div class="modal-head"><div><p class="eyebrow">ข้อมูลประจำหัวศูนย์</p><h2 id="customerDialogTitle">เพิ่มลูกค้า</h2></div><button type="button" class="close-button" id="closeCustomerDialog">×</button></div>
+      <label for="customerName">ชื่อ-นามสกุล <b>*</b></label>
+      <input id="customerName" maxlength="100" autocomplete="name" placeholder="ชื่อผู้จอง" required>
+      <label for="customerPhone">เบอร์โทรศัพท์</label>
+      <input id="customerPhone" type="tel" maxlength="30" inputmode="tel" autocomplete="tel" placeholder="08X-XXX-XXXX">
+      <label for="customerLine">LINE ID</label>
+      <input id="customerLine" maxlength="80" placeholder="LINE ID (ถ้ามี)">
+      <label for="customerNote">หมายเหตุ</label>
+      <textarea id="customerNote" rows="3" maxlength="500" placeholder="ข้อมูลเพิ่มเติมที่จำเป็น"></textarea>
+      <div class="modal-actions"><button type="button" class="secondary-button" id="cancelCustomerDialog">ยกเลิก</button><button type="submit" class="primary-button">บันทึกข้อมูล</button></div>
+    </form>
+  </dialog>
   <dialog id="centerDialog" class="modal">
     <form id="centerForm" method="dialog">
       <div class="modal-head"><div><p class="eyebrow">เพิ่มข้อมูลใหม่</p><h2>สร้างหัวศูนย์จอง</h2></div><button type="button" class="close-button" id="closeDialog">×</button></div>
