@@ -72,9 +72,36 @@ function openCenter(center) {
   showScreen('dashboardScreen');
   refreshDashboard();
 }
-function refreshDashboard() {
-  // Booking and accounting totals remain zero until their transaction screens are implemented.
-  ['bookingTotal','receivedTotal','outstandingTotal','profitTotal'].forEach(id => $(id).textContent = '฿0');
+async function refreshDashboard() {
+  if (!db || !activeCenterId) return;
+  try {
+    const orders = (await getOrdersForCenter()).filter(order => order.status !== 'cancelled');
+    const orderIds = new Set(orders.map(order => order.id));
+    const payments = await new Promise((resolve, reject) => {
+      const request = paymentStore().index('centerId').getAll(activeCenterId);
+      request.onsuccess = () => resolve(request.result.filter(payment =>
+        payment.status === 'received' && orderIds.has(payment.orderId)
+      ));
+      request.onerror = () => reject(request.error);
+    });
+    const bookingTotal = orders.reduce((sum, order) => sum + Number(order.total || 0), 0);
+    const receivedTotal = payments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+    const outstandingTotal = orders.reduce((sum, order) => {
+      const receivedForOrder = payments
+        .filter(payment => payment.orderId === order.id)
+        .reduce((amount, payment) => amount + Number(payment.amount || 0), 0);
+      return sum + Math.max(0, Number(order.total || 0) - receivedForOrder);
+    }, 0);
+    $('bookingTotal').textContent = '฿' + money(bookingTotal);
+    $('receivedTotal').textContent = '฿' + money(receivedTotal);
+    $('outstandingTotal').textContent = '฿' + money(outstandingTotal);
+    // Net profit is intentionally not estimated until expense and delivery-cost
+    // allocation workflows exist; showing zero would incorrectly imply no profit.
+    $('profitTotal').textContent = '—';
+  } catch (error) {
+    console.error('Dashboard refresh failed', error);
+    showMessage('โหลดภาพรวมไม่สำเร็จ', 'ไม่สามารถคำนวณยอดของหัวศูนย์นี้ได้ กรุณาลองเปิดหน้าภาพรวมอีกครั้ง');
+  }
 }
 function showMessage(title, body) {
   $('messageTitle').textContent = title; $('messageBody').textContent = body;
@@ -511,7 +538,7 @@ async function renderOrders(){
  const desc=document.createElement('p');desc.textContent=`${o.campaignName} · ${o.amuletName} / ${o.variantName}`;const sums=document.createElement('p');sums.className='order-amounts';sums.textContent=`${o.quantity} องค์ · ยอดจอง ฿${Number(o.total).toLocaleString('th-TH')} · รับแล้ว ฿${received.toLocaleString('th-TH')} · ค้าง ฿${due.toLocaleString('th-TH')}`;const meta=document.createElement('small');meta.textContent=`วันที่ ${o.orderDate} · ${names.get(o.customerId)?.phone||'ไม่มีเบอร์โทร'}`;card.append(top,desc,sums,meta);
  if(o.note){const n=document.createElement('p');n.className='campaign-note';n.textContent=o.note;card.append(n);}
  const actions=document.createElement('div');actions.className='customer-actions';const edit=document.createElement('button');edit.className='text-button';edit.textContent='แก้ไข';edit.disabled=o.status==='cancelled';edit.addEventListener('click',()=>openOrderDialog(o));
- const cancel=document.createElement('button');cancel.className='text-button danger';cancel.textContent=o.status==='cancelled'?'ยกเลิกแล้ว':'ยกเลิกรายการ';cancel.disabled=o.status==='cancelled';cancel.addEventListener('click',async()=>{if(!confirm('ยืนยันยกเลิกรายการนี้? ประวัติรับเงินจะยังอยู่และต้องจัดการคืนเงินแยกต่างหาก'))return;o.status='cancelled';o.updatedAt=Date.now();await putRecord('orders',o);await renderOrders();});actions.append(edit,cancel);card.append(actions);list.append(card);
+ const cancel=document.createElement('button');cancel.className='text-button danger';cancel.textContent=o.status==='cancelled'?'ยกเลิกแล้ว':'ยกเลิกรายการ';cancel.disabled=o.status==='cancelled';cancel.addEventListener('click',async()=>{if(!confirm('ยืนยันยกเลิกรายการนี้? ประวัติรับเงินจะยังอยู่และต้องจัดการคืนเงินแยกต่างหาก'))return;o.status='cancelled';o.updatedAt=Date.now();await putRecord('orders',o);await renderOrders();await refreshDashboard();});actions.append(edit,cancel);card.append(actions);list.append(card);
  }
 }
 $('backToOrdersDashboard').addEventListener('click',()=>showScreen('dashboardScreen'));
@@ -529,8 +556,17 @@ $('orderForm').addEventListener('submit',async e=>{
  const all=await getOrdersForCenter();const booked=all.filter(o=>o.campaignId===campaign.id&&o.status!=='cancelled'&&o.id!==editingOrderId).reduce((s,o)=>s+Number(o.quantity||0),0);
  if(campaign.limit&&booked+quantity>campaign.limit){showMessage('จำนวนจองเกินกำหนด',`รอบนี้จำกัด ${campaign.limit} องค์ จองแล้ว ${booked} องค์`);return;}
  const old=all.find(o=>o.id===editingOrderId);const order={id:editingOrderId||crypto.randomUUID(),centerId:activeCenterId,orderNo:old?.orderNo||`BK-${new Date().getFullYear()+543}-${String(Date.now()).slice(-6)}`,campaignId:campaign.id,campaignName:campaign.name,amuletId:campaign.amuletId,amuletName:campaign.amuletName,variantName:campaign.variantName,customerId:customer.id,customerName:customer.name,customerPhone:customer.phone||'',quantity,unitPrice,total,sharePercent:old?.sharePercent??Number(campaign.sharePercent||0),shareAmount:Number((total*(old?.sharePercent??Number(campaign.sharePercent||0))/100).toFixed(2)),orderDate:old?.orderDate||new Date().toISOString().slice(0,10),status:$('orderStatus').value,note:$('orderNote').value.trim(),createdAt:old?.createdAt||Date.now(),updatedAt:Date.now()};
- try{await putRecord('orders',order);if(!old&&deposit>0)await putRecord('payments',{id:crypto.randomUUID(),centerId:activeCenterId,orderId:order.id,orderNo:order.orderNo,amount:deposit,paymentDate:new Date().toISOString().slice(0,10),method:'deposit',note:'มัดจำตอนสร้างรายการจอง',status:'received',createdAt:Date.now()});$('orderDialog').close();await renderOrders();await refreshDashboard();}
- catch{showMessage('บันทึกไม่สำเร็จ','ไม่สามารถบันทึกรายการจองได้ กรุณาลองอีกครั้ง');}
+ try{
+  const payment=(!old&&deposit>0)?{id:crypto.randomUUID(),centerId:activeCenterId,orderId:order.id,orderNo:order.orderNo,amount:deposit,paymentDate:new Date().toISOString().slice(0,10),method:'deposit',note:'มัดจำตอนสร้างรายการจอง',status:'received',createdAt:Date.now()}:null;
+  await new Promise((resolve,reject)=>{
+   const names=payment?['orders','payments']:['orders'];
+   const tx=db.transaction(names,'readwrite');
+   tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('Order transaction aborted'));
+   tx.objectStore('orders').put(order);
+   if(payment)tx.objectStore('payments').put(payment);
+  });
+  $('orderDialog').close();await renderOrders();await refreshDashboard();
+ }catch{showMessage('บันทึกไม่สำเร็จ','ไม่สามารถบันทึกรายการจองและเงินมัดจำได้ กรุณาลองอีกครั้ง');}
 });
 
 
@@ -579,7 +615,7 @@ async function renderFinance(){
 async function showPaymentHistory(order){
  const payments=await getPaymentsForOrder(order.id);
  const lines=payments.sort((a,b)=>(a.createdAt||0)-(b.createdAt||0)).map(p=>`${p.paymentDate||'-'} · ฿${money(p.amount)} · ${({cash:'เงินสด',transfer:'โอนเงิน',other:'อื่น ๆ',deposit:'มัดจำ'}[p.method]||p.method||'-')}${p.note?' · '+p.note:''}`);
- showMessage('ประวัติรับเงิน '+order.orderNo,lines.length?lines.join('\\n'):'ยังไม่มีรายการรับเงิน');
+ showMessage('ประวัติรับเงิน '+order.orderNo,lines.length?lines.join('\n'):'ยังไม่มีรายการรับเงิน');
 }
 function openPaymentDialog(order,due){
  payingOrderId=order.id;$('paymentForm').reset();
@@ -658,7 +694,103 @@ async function renderSettlementReport(){
  }
 }
 $('backToReportDashboard').addEventListener('click',()=>showScreen('dashboardScreen'));
-\nwindow.addEventListener('online', updateConnection);
+
+const BACKUP_STORE_NAMES = ['centers','customers','amulets','campaigns','orders','payments','expenses'];
+function readAllFromStore(storeName) {
+  return new Promise((resolve, reject) => {
+    const request = transaction(storeName).getAll();
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+async function exportBackup() {
+  if (!db) return;
+  try {
+    const stores = {};
+    for (const name of BACKUP_STORE_NAMES) stores[name] = await readAllFromStore(name);
+    const backup = {
+      format: 'amulet-booking-manager-backup',
+      schemaVersion: DB_VERSION,
+      exportedAt: new Date().toISOString(),
+      stores
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'amulet-booking-backup-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showMessage('สำรองข้อมูลแล้ว', 'ดาวน์โหลดไฟล์สำรองข้อมูลครบทุกหัวศูนย์แล้ว กรุณาเก็บไฟล์ไว้ในที่ปลอดภัยและอย่าเก็บไว้ในโทรศัพท์เพียงแห่งเดียว');
+  } catch (error) {
+    console.error('Backup export failed', error);
+    showMessage('สำรองข้อมูลไม่สำเร็จ', 'ไม่สามารถอ่านข้อมูลทั้งหมดได้ กรุณาลองอีกครั้ง');
+  }
+}
+function validateBackup(backup) {
+  if (!backup || backup.format !== 'amulet-booking-manager-backup' || backup.schemaVersion !== DB_VERSION || !backup.stores) {
+    throw new Error('รูปแบบไฟล์หรือเวอร์ชันฐานข้อมูลไม่รองรับ');
+  }
+  for (const name of BACKUP_STORE_NAMES) {
+    if (!Array.isArray(backup.stores[name])) throw new Error('ไฟล์สำรองขาดข้อมูลส่วน ' + name);
+    const ids = new Set();
+    for (const record of backup.stores[name]) {
+      if (!record || typeof record !== 'object' || typeof record.id !== 'string' || !record.id) {
+        throw new Error('พบรายการข้อมูลที่ไม่มีรหัสในส่วน ' + name);
+      }
+      if (ids.has(record.id)) throw new Error('พบรหัสข้อมูลซ้ำในส่วน ' + name);
+      ids.add(record.id);
+    }
+  }
+  const centerIds = new Set(backup.stores.centers.map(center => center.id));
+  for (const name of BACKUP_STORE_NAMES.filter(name => name !== 'centers')) {
+    for (const record of backup.stores[name]) {
+      if (typeof record.centerId !== 'string' || !centerIds.has(record.centerId)) {
+        throw new Error('พบข้อมูลที่อ้างอิงหัวศูนย์ไม่ถูกต้องในส่วน ' + name);
+      }
+    }
+  }
+}
+async function importBackup(file) {
+  if (!db || !file) return;
+  if (file.size > 50 * 1024 * 1024) {
+    showMessage('ไฟล์มีขนาดใหญ่เกินไป', 'ไฟล์สำรองต้องมีขนาดไม่เกิน 50 MB');
+    return;
+  }
+  try {
+    const backup = JSON.parse(await file.text());
+    validateBackup(backup);
+    const count = BACKUP_STORE_NAMES.reduce((sum, name) => sum + backup.stores[name].length, 0);
+    if (!confirm('การกู้คืนจะแทนที่ข้อมูลทั้งหมดในแอปทุกหัวศูนย์ด้วยข้อมูลจากไฟล์นี้ (' + count + ' รายการ) ควรดาวน์โหลดไฟล์สำรองปัจจุบันก่อนดำเนินการ ต้องการกู้คืนหรือไม่?')) return;
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(BACKUP_STORE_NAMES, 'readwrite');
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('Restore transaction aborted'));
+      for (const name of BACKUP_STORE_NAMES) {
+        const store = tx.objectStore(name);
+        store.clear();
+        for (const record of backup.stores[name]) store.put(record);
+      }
+    });
+    activeCenterId = null;
+    showScreen('centerScreen');
+    await renderCenters();
+    showMessage('กู้คืนข้อมูลสำเร็จ', 'นำเข้าข้อมูล ' + count + ' รายการแล้ว กรุณาตรวจสอบหัวศูนย์และยอดสำคัญให้ครบถ้วน');
+  } catch (error) {
+    console.error('Backup restore failed', error);
+    showMessage('กู้คืนข้อมูลไม่สำเร็จ', error.message || 'ไฟล์ไม่ถูกต้องหรือเบราว์เซอร์ไม่สามารถกู้คืนข้อมูลได้');
+  } finally {
+    $('backupFileInput').value = '';
+  }
+}
+$('exportBackupBtn').addEventListener('click', exportBackup);
+$('importBackupBtn').addEventListener('click', () => $('backupFileInput').click());
+$('backupFileInput').addEventListener('change', event => importBackup(event.target.files?.[0]));
+
+window.addEventListener('online', updateConnection);
 window.addEventListener('offline', updateConnection);
 function updateConnection() { $('connectionText').textContent = navigator.onLine ? 'พร้อมใช้งาน' : 'ออฟไลน์'; }
 updateConnection();
