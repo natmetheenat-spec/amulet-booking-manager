@@ -115,7 +115,7 @@ function deleteCustomer(id) {
   });
 }
 function showScreen(id) {
-  ['centerScreen','dashboardScreen','customerScreen','amuletScreen','campaignScreen'].forEach(screenId => $(screenId).classList.toggle('hidden', screenId !== id));
+  ['centerScreen','dashboardScreen','customerScreen','amuletScreen','campaignScreen','orderScreen'].forEach(screenId => $(screenId).classList.toggle('hidden', screenId !== id));
 }
 async function renderCustomers() {
   if (!db || !activeCenterId) return;
@@ -195,7 +195,11 @@ document.querySelectorAll('[data-feature]').forEach(button => button.addEventLis
     await renderCampaigns();
     return;
   }
-  const names = { campaigns:'ระบบเปิดจอง', orders:'รายการจอง', finance:'ระบบการเงิน', reports:'รายงาน' };
+  if (button.dataset.feature === 'orders') {
+    $('orderCenterLabel').textContent = `หัวศูนย์: ${$('activeCenterName').textContent}`;
+    $('orderSearch').value = ''; showScreen('orderScreen'); await renderOrders(); return;
+  }
+  const names = { finance:'ระบบการเงิน', reports:'รายงาน' };
   showMessage(`กำลังเตรียม${names[button.dataset.feature]}`, 'เมนูนี้ยังอยู่ในแผนพัฒนาระยะถัดไป');
 }));
 
@@ -427,6 +431,63 @@ $('campaignForm').addEventListener('submit',async event=>{
   if(!campaign.name){showMessage('กรุณาระบุชื่อรอบ','ใส่ชื่อรอบเปิดจองก่อนบันทึก');return;}
   try{await new Promise((resolve,reject)=>{const req=campaignStore('readwrite').put(campaign);req.onsuccess=resolve;req.onerror=()=>reject(req.error);});$('campaignDialog').close();await renderCampaigns();}
   catch{showMessage('บันทึกไม่สำเร็จ','ไม่สามารถบันทึกรอบเปิดจองได้ กรุณาลองอีกครั้ง');}
+});
+
+
+let editingOrderId=null;
+function orderStore(mode='readonly'){return transaction('orders',mode);}
+function paymentStore(mode='readonly'){return transaction('payments',mode);}
+function getOrdersForCenter(){return new Promise((resolve,reject)=>{const r=orderStore().index('centerId').getAll(activeCenterId);r.onsuccess=()=>resolve(r.result.sort((a,b)=>(b.createdAt||0)-(a.createdAt||0)));r.onerror=()=>reject(r.error);});}
+function getPaymentsForOrder(id){return new Promise((resolve,reject)=>{const r=paymentStore().index('centerId').getAll(activeCenterId);r.onsuccess=()=>resolve(r.result.filter(p=>p.orderId===id&&p.status!=='void'));r.onerror=()=>reject(r.error);});}
+function putRecord(name,value){return new Promise((resolve,reject)=>{const r=transaction(name,'readwrite').put(value);r.onsuccess=resolve;r.onerror=()=>reject(r.error);});}
+async function getOpenCampaigns(){const today=new Date().toISOString().slice(0,10);return (await getCampaignsForCenter()).filter(c=>c.status==='open'&&(!c.openDate||today>=c.openDate)&&(!c.closeDate||today<=c.closeDate));}
+async function populateOrderOptions(campaignId='',customerId=''){
+ const [campaigns,customers]=await Promise.all([getOpenCampaigns(),getCustomersForCenter()]);window.orderCampaignOptions=campaigns;
+ const cs=$('orderCampaign');cs.replaceChildren();const cp=document.createElement('option');cp.value='';cp.textContent=campaigns.length?'เลือกรอบเปิดจอง':'ไม่มีรอบที่เปิดรับจอง';cs.append(cp);
+ campaigns.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=`${c.name} — ${c.amuletName} / ${c.variantName}`;cs.append(o);});cs.value=campaignId;
+ const us=$('orderCustomer');us.replaceChildren();const up=document.createElement('option');up.value='';up.textContent=customers.length?'เลือกลูกค้า':'ยังไม่มีลูกค้า กรุณาเพิ่มทะเบียนลูกค้าก่อน';us.append(up);
+ customers.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.phone?`${c.name} · ${c.phone}`:c.name;us.append(o);});us.value=customerId;
+ cs.disabled=!campaigns.length;us.disabled=!customers.length;updateOrderCampaignInfo();
+}
+function updateOrderCampaignInfo(){const c=(window.orderCampaignOptions||[]).find(x=>x.id===$('orderCampaign').value);$('orderCampaignInfo').textContent=c?`${c.amuletName} · ${c.variantName} · ราคาจอง ฿${Number(c.bookingPrice||0).toLocaleString('th-TH')}`:'';if(c&&!$('orderPrice').dataset.edited)$('orderPrice').value=c.bookingPrice;}
+async function openOrderDialog(order=null){
+ editingOrderId=order?.id||null;$('orderForm').reset();$('orderDialogTitle').textContent=order?'แก้ไขรายการจอง':'เพิ่มรายการจอง';$('orderPrice').dataset.edited='';
+ await populateOrderOptions(order?.campaignId||'',order?.customerId||'');
+ if(order){$('orderCampaign').value=order.campaignId;$('orderCustomer').value=order.customerId;$('orderQuantity').value=order.quantity;$('orderPrice').value=order.unitPrice;$('orderPrice').dataset.edited='1';$('orderDeposit').value=0;$('orderDeposit').disabled=true;$('orderDepositHint').textContent='การแก้ไขไม่เปลี่ยนประวัติรับเงิน';$('orderStatus').value=order.status;$('orderNote').value=order.note||'';updateOrderCampaignInfo();}
+ else{$('orderDeposit').disabled=false;$('orderDepositHint').textContent='เงินมัดจำจะถูกบันทึกเป็นรายการรับเงินจริงทันที';$('orderStatus').value='reserved';}
+ $('orderDialog').showModal();
+}
+async function renderOrders(){
+ if(!db||!activeCenterId)return;const q=$('orderSearch').value.trim().toLocaleLowerCase('th');
+ const [orders,customers]=await Promise.all([getOrdersForCenter(),getCustomersForCenter()]);const names=new Map(customers.map(c=>[c.id,c]));
+ const rows=orders.filter(o=>[o.orderNo,o.customerName,o.campaignName,o.amuletName,o.variantName].some(v=>String(v||'').toLocaleLowerCase('th').includes(q)));
+ $('orderCount').textContent=`${rows.length} รายการ`;const list=$('orderList');list.replaceChildren();
+ if(!rows.length){const e=document.createElement('div');e.className='empty-state';const b=document.createElement('strong');b.textContent=q?'ไม่พบรายการจอง':'ยังไม่มีรายการจอง';const p=document.createElement('p');p.textContent='กด “เพิ่มรายการจอง” เพื่อบันทึกการจองของลูกค้า';e.append(b,p);list.append(e);return;}
+ for(const o of rows){const pays=await getPaymentsForOrder(o.id);const received=pays.reduce((s,p)=>s+Number(p.amount||0),0);const due=Math.max(0,Number(o.total||0)-received);
+ const card=document.createElement('article');card.className='order-card';const top=document.createElement('div');top.className='campaign-card-top';const title=document.createElement('strong');title.textContent=`${o.orderNo} · ${o.customerName}`;const badge=document.createElement('span');badge.className='campaign-status';badge.textContent=o.status==='cancelled'?'ยกเลิก':o.status==='delivered'?'ส่งมอบแล้ว':'จองแล้ว';top.append(title,badge);
+ const desc=document.createElement('p');desc.textContent=`${o.campaignName} · ${o.amuletName} / ${o.variantName}`;const sums=document.createElement('p');sums.className='order-amounts';sums.textContent=`${o.quantity} องค์ · ยอดจอง ฿${Number(o.total).toLocaleString('th-TH')} · รับแล้ว ฿${received.toLocaleString('th-TH')} · ค้าง ฿${due.toLocaleString('th-TH')}`;const meta=document.createElement('small');meta.textContent=`วันที่ ${o.orderDate} · ${names.get(o.customerId)?.phone||'ไม่มีเบอร์โทร'}`;card.append(top,desc,sums,meta);
+ if(o.note){const n=document.createElement('p');n.className='campaign-note';n.textContent=o.note;card.append(n);}
+ const actions=document.createElement('div');actions.className='customer-actions';const edit=document.createElement('button');edit.className='text-button';edit.textContent='แก้ไข';edit.disabled=o.status==='cancelled';edit.addEventListener('click',()=>openOrderDialog(o));
+ const cancel=document.createElement('button');cancel.className='text-button danger';cancel.textContent=o.status==='cancelled'?'ยกเลิกแล้ว':'ยกเลิกรายการ';cancel.disabled=o.status==='cancelled';cancel.addEventListener('click',async()=>{if(!confirm('ยืนยันยกเลิกรายการนี้? ประวัติรับเงินจะยังอยู่และต้องจัดการคืนเงินแยกต่างหาก'))return;o.status='cancelled';o.updatedAt=Date.now();await putRecord('orders',o);await renderOrders();});actions.append(edit,cancel);card.append(actions);list.append(card);
+ }
+}
+$('backToOrdersDashboard').addEventListener('click',()=>showScreen('dashboardScreen'));
+$('addOrderBtn').addEventListener('click',()=>openOrderDialog());
+$('closeOrderDialog').addEventListener('click',()=>$('orderDialog').close());
+$('cancelOrderDialog').addEventListener('click',()=>$('orderDialog').close());
+$('orderSearch').addEventListener('input',renderOrders);
+$('orderCampaign').addEventListener('change',()=>{$('orderPrice').dataset.edited='';updateOrderCampaignInfo();});
+$('orderPrice').addEventListener('input',()=>{$('orderPrice').dataset.edited='1';});
+$('orderForm').addEventListener('submit',async e=>{
+ e.preventDefault();const campaign=(window.orderCampaignOptions||[]).find(c=>c.id===$('orderCampaign').value);const customer=(await getCustomersForCenter()).find(c=>c.id===$('orderCustomer').value);
+ if(!campaign||!customer){showMessage('ข้อมูลไม่ครบ','กรุณาเลือกรอบเปิดจองและลูกค้า');return;}
+ const quantity=Number($('orderQuantity').value),unitPrice=Number($('orderPrice').value),deposit=Number($('orderDeposit').value||0),total=quantity*unitPrice;
+ if(!Number.isInteger(quantity)||quantity<1||unitPrice<0||deposit<0||deposit>total){showMessage('ตัวเลขไม่ถูกต้อง','ตรวจสอบจำนวน ราคา และเงินมัดจำ');return;}
+ const all=await getOrdersForCenter();const booked=all.filter(o=>o.campaignId===campaign.id&&o.status!=='cancelled'&&o.id!==editingOrderId).reduce((s,o)=>s+Number(o.quantity||0),0);
+ if(campaign.limit&&booked+quantity>campaign.limit){showMessage('จำนวนจองเกินกำหนด',`รอบนี้จำกัด ${campaign.limit} องค์ จองแล้ว ${booked} องค์`);return;}
+ const old=all.find(o=>o.id===editingOrderId);const order={id:editingOrderId||crypto.randomUUID(),centerId:activeCenterId,orderNo:old?.orderNo||`BK-${new Date().getFullYear()+543}-${String(Date.now()).slice(-6)}`,campaignId:campaign.id,campaignName:campaign.name,amuletId:campaign.amuletId,amuletName:campaign.amuletName,variantName:campaign.variantName,customerId:customer.id,customerName:customer.name,customerPhone:customer.phone||'',quantity,unitPrice,total,orderDate:old?.orderDate||new Date().toISOString().slice(0,10),status:$('orderStatus').value,note:$('orderNote').value.trim(),createdAt:old?.createdAt||Date.now(),updatedAt:Date.now()};
+ try{await putRecord('orders',order);if(!old&&deposit>0)await putRecord('payments',{id:crypto.randomUUID(),centerId:activeCenterId,orderId:order.id,orderNo:order.orderNo,amount:deposit,paymentDate:new Date().toISOString().slice(0,10),method:'deposit',note:'มัดจำตอนสร้างรายการจอง',status:'received',createdAt:Date.now()});$('orderDialog').close();await renderOrders();await refreshDashboard();}
+ catch{showMessage('บันทึกไม่สำเร็จ','ไม่สามารถบันทึกรายการจองได้ กรุณาลองอีกครั้ง');}
 });
 
 window.addEventListener('online', updateConnection);
