@@ -115,7 +115,7 @@ function deleteCustomer(id) {
   });
 }
 function showScreen(id) {
-  ['centerScreen','dashboardScreen','customerScreen','amuletScreen','campaignScreen','orderScreen','financeScreen'].forEach(screenId => $(screenId).classList.toggle('hidden', screenId !== id));
+  ['centerScreen','dashboardScreen','customerScreen','amuletScreen','campaignScreen','orderScreen','financeScreen','reportScreen'].forEach(screenId => $(screenId).classList.toggle('hidden', screenId !== id));
 }
 async function renderCustomers() {
   if (!db || !activeCenterId) return;
@@ -625,14 +625,14 @@ async function renderSettlementReport(){
  $('reportCustomerDue').textContent='฿'+money(customerDue);
  const grouped=new Map();
  for(const o of validOrders){
-  const key=o.campaignId||o.campaignName||'unknown';
-  if(!grouped.has(key))grouped.set(key,{campaignId:o.campaignId,name:o.campaignName||'ไม่ระบุรอบ',amuletName:o.amuletName||'',variantName:o.variantName||'',quantity:0,gross:0,share:0,customerPaid:0,customerDue:0,sharePercent:Number(o.sharePercent||0)});
+  const key=[o.campaignId||o.campaignName||'unknown',o.variantName||'ไม่ระบุเนื้อพระ'].join('::');
+  if(!grouped.has(key))grouped.set(key,{campaignId:o.campaignId,name:o.campaignName||'ไม่ระบุรอบ',amuletName:o.amuletName||'',variantName:o.variantName||'ไม่ระบุเนื้อพระ',quantity:0,gross:0,share:0,customerPaid:0,customerDue:0,sharePercent:Number(o.sharePercent||0)});
   const row=grouped.get(key),total=Number(o.total||0),received=paidByOrder.get(o.id)||0;
   row.quantity+=Number(o.quantity||0);row.gross+=total;
   row.share+=Number(o.shareAmount??(total*Number(o.sharePercent||0)/100));
   row.customerPaid+=received;row.customerDue+=Math.max(0,total-received);
  }
- const rows=[...grouped.values()].sort((a,b)=>a.name.localeCompare(b.name,'th'));
+ const rows=[...grouped.values()].sort((a,b)=>(a.name+' '+a.variantName).localeCompare(b.name+' '+b.variantName,'th'));
  $('reportRowCount').textContent=rows.length+' รอบ';
  const list=$('reportList');list.replaceChildren();
  if(!rows.length){const empty=document.createElement('div');empty.className='empty-state';empty.textContent='ยังไม่มีรายการจองสำหรับสรุปยอด';list.append(empty);return;}
