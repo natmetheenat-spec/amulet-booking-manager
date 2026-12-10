@@ -72,9 +72,36 @@ function openCenter(center) {
   showScreen('dashboardScreen');
   refreshDashboard();
 }
-function refreshDashboard() {
-  // Booking and accounting totals remain zero until their transaction screens are implemented.
-  ['bookingTotal','receivedTotal','outstandingTotal','profitTotal'].forEach(id => $(id).textContent = '฿0');
+async function refreshDashboard() {
+  if (!db || !activeCenterId) return;
+  try {
+    const [allOrders, allPayments] = await Promise.all([
+      getOrdersForCenter(),
+      new Promise((resolve, reject) => {
+        const request = paymentStore().index('centerId').getAll(activeCenterId);
+        request.onsuccess = () => resolve(request.result.filter(p => p.status === 'received'));
+        request.onerror = () => reject(request.error);
+      })
+    ]);
+    const orders = allOrders.filter(order => order.status !== 'cancelled');
+    const orderIds = new Set(orders.map(order => order.id));
+    const payments = allPayments.filter(payment => orderIds.has(payment.orderId));
+    const booking = orders.reduce((sum, order) => sum + Number(order.total || 0), 0);
+    const received = payments.reduce((sum, payment) => sum + Number(payment.amount || 0), 0);
+    const outstanding = orders.reduce((sum, order) => {
+      const paid = payments.filter(payment => payment.orderId === order.id)
+        .reduce((subtotal, payment) => subtotal + Number(payment.amount || 0), 0);
+      return sum + Math.max(0, Number(order.total || 0) - paid);
+    }, 0);
+    $('bookingTotal').textContent = '฿' + money(booking);
+    $('receivedTotal').textContent = '฿' + money(received);
+    $('outstandingTotal').textContent = '฿' + money(outstanding);
+    $('profitTotal').textContent = 'ยังไม่คำนวณ';
+    $('profitTotal').nextElementSibling.textContent = 'ต้องผูกต้นทุนกับรายการจองก่อน';
+  } catch (error) {
+    console.error('Dashboard refresh failed', error);
+    showMessage('โหลดภาพรวมไม่สำเร็จ', 'ไม่สามารถอ่านยอดจองและยอดรับเงินจริงได้ กรุณาลองเปิดหน้าภาพรวมอีกครั้ง');
+  }
 }
 function showMessage(title, body) {
   $('messageTitle').textContent = title; $('messageBody').textContent = body;
