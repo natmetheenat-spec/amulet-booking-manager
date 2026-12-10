@@ -1,0 +1,11 @@
+{
+  "name": "Amulet Booking Manager",
+  "short_name": "Amulet Booking",
+  "description": "ระบบจัดการศูนย์จองพระเครื่อง",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f6f9",
+  "theme_color": "#132b46",
+  "lang": "th"
+}
