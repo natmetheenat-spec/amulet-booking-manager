@@ -685,7 +685,103 @@ async function renderSettlementReport(){
  }
 }
 $('backToReportDashboard').addEventListener('click',()=>showScreen('dashboardScreen'));
-\nwindow.addEventListener('online', updateConnection);
+
+const BACKUP_STORE_NAMES = ['centers','customers','amulets','campaigns','orders','payments','expenses'];
+function readAllFromStore(storeName) {
+  return new Promise((resolve, reject) => {
+    const request = transaction(storeName).getAll();
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+async function exportBackup() {
+  if (!db) return;
+  try {
+    const stores = {};
+    for (const name of BACKUP_STORE_NAMES) stores[name] = await readAllFromStore(name);
+    const backup = {
+      format: 'amulet-booking-manager-backup',
+      schemaVersion: DB_VERSION,
+      exportedAt: new Date().toISOString(),
+      stores
+    };
+    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'amulet-booking-backup-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showMessage('สำรองข้อมูลแล้ว', 'ดาวน์โหลดไฟล์สำรองข้อมูลครบทุกหัวศูนย์แล้ว กรุณาเก็บไฟล์ไว้ในที่ปลอดภัยและอย่าเก็บไว้ในโทรศัพท์เพียงแห่งเดียว');
+  } catch (error) {
+    console.error('Backup export failed', error);
+    showMessage('สำรองข้อมูลไม่สำเร็จ', 'ไม่สามารถอ่านข้อมูลทั้งหมดได้ กรุณาลองอีกครั้ง');
+  }
+}
+function validateBackup(backup) {
+  if (!backup || backup.format !== 'amulet-booking-manager-backup' || backup.schemaVersion !== DB_VERSION || !backup.stores) {
+    throw new Error('รูปแบบไฟล์หรือเวอร์ชันฐานข้อมูลไม่รองรับ');
+  }
+  for (const name of BACKUP_STORE_NAMES) {
+    if (!Array.isArray(backup.stores[name])) throw new Error('ไฟล์สำรองขาดข้อมูลส่วน ' + name);
+    const ids = new Set();
+    for (const record of backup.stores[name]) {
+      if (!record || typeof record !== 'object' || typeof record.id !== 'string' || !record.id) {
+        throw new Error('พบรายการข้อมูลที่ไม่มีรหัสในส่วน ' + name);
+      }
+      if (ids.has(record.id)) throw new Error('พบรหัสข้อมูลซ้ำในส่วน ' + name);
+      ids.add(record.id);
+    }
+  }
+  const centerIds = new Set(backup.stores.centers.map(center => center.id));
+  for (const name of BACKUP_STORE_NAMES.filter(name => name !== 'centers')) {
+    for (const record of backup.stores[name]) {
+      if (typeof record.centerId !== 'string' || !centerIds.has(record.centerId)) {
+        throw new Error('พบข้อมูลที่อ้างอิงหัวศูนย์ไม่ถูกต้องในส่วน ' + name);
+      }
+    }
+  }
+}
+async function importBackup(file) {
+  if (!db || !file) return;
+  if (file.size > 50 * 1024 * 1024) {
+    showMessage('ไฟล์มีขนาดใหญ่เกินไป', 'ไฟล์สำรองต้องมีขนาดไม่เกิน 50 MB');
+    return;
+  }
+  try {
+    const backup = JSON.parse(await file.text());
+    validateBackup(backup);
+    const count = BACKUP_STORE_NAMES.reduce((sum, name) => sum + backup.stores[name].length, 0);
+    if (!confirm('การกู้คืนจะแทนที่ข้อมูลทั้งหมดในแอปทุกหัวศูนย์ด้วยข้อมูลจากไฟล์นี้ (' + count + ' รายการ) ควรดาวน์โหลดไฟล์สำรองปัจจุบันก่อนดำเนินการ ต้องการกู้คืนหรือไม่?')) return;
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(BACKUP_STORE_NAMES, 'readwrite');
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('Restore transaction aborted'));
+      for (const name of BACKUP_STORE_NAMES) {
+        const store = tx.objectStore(name);
+        store.clear();
+        for (const record of backup.stores[name]) store.put(record);
+      }
+    });
+    activeCenterId = null;
+    showScreen('centerScreen');
+    await renderCenters();
+    showMessage('กู้คืนข้อมูลสำเร็จ', 'นำเข้าข้อมูล ' + count + ' รายการแล้ว กรุณาตรวจสอบหัวศูนย์และยอดสำคัญให้ครบถ้วน');
+  } catch (error) {
+    console.error('Backup restore failed', error);
+    showMessage('กู้คืนข้อมูลไม่สำเร็จ', error.message || 'ไฟล์ไม่ถูกต้องหรือเบราว์เซอร์ไม่สามารถกู้คืนข้อมูลได้');
+  } finally {
+    $('backupFileInput').value = '';
+  }
+}
+$('exportBackupBtn').addEventListener('click', exportBackup);
+$('importBackupBtn').addEventListener('click', () => $('backupFileInput').click());
+$('backupFileInput').addEventListener('change', event => importBackup(event.target.files?.[0]));
+
+window.addEventListener('online', updateConnection);
 window.addEventListener('offline', updateConnection);
 function updateConnection() { $('connectionText').textContent = navigator.onLine ? 'พร้อมใช้งาน' : 'ออฟไลน์'; }
 updateConnection();
