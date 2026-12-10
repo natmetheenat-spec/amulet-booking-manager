@@ -115,7 +115,7 @@ function deleteCustomer(id) {
   });
 }
 function showScreen(id) {
-  ['centerScreen','dashboardScreen','customerScreen','amuletScreen','campaignScreen','orderScreen'].forEach(screenId => $(screenId).classList.toggle('hidden', screenId !== id));
+  ['centerScreen','dashboardScreen','customerScreen','amuletScreen','campaignScreen','orderScreen','financeScreen'].forEach(screenId => $(screenId).classList.toggle('hidden', screenId !== id));
 }
 async function renderCustomers() {
   if (!db || !activeCenterId) return;
@@ -199,7 +199,11 @@ document.querySelectorAll('[data-feature]').forEach(button => button.addEventLis
     $('orderCenterLabel').textContent = `หัวศูนย์: ${$('activeCenterName').textContent}`;
     $('orderSearch').value = ''; showScreen('orderScreen'); await renderOrders(); return;
   }
-  const names = { finance:'ระบบการเงิน', reports:'รายงาน' };
+  if (button.dataset.feature === 'finance') {
+    $('financeCenterLabel').textContent = `หัวศูนย์: ${$('activeCenterName').textContent}`;
+    showScreen('financeScreen'); await renderFinance(); return;
+  }
+  const names = { reports:'รายงาน' };
   showMessage(`กำลังเตรียม${names[button.dataset.feature]}`, 'เมนูนี้ยังอยู่ในแผนพัฒนาระยะถัดไป');
 }));
 
@@ -488,6 +492,79 @@ $('orderForm').addEventListener('submit',async e=>{
  const old=all.find(o=>o.id===editingOrderId);const order={id:editingOrderId||crypto.randomUUID(),centerId:activeCenterId,orderNo:old?.orderNo||`BK-${new Date().getFullYear()+543}-${String(Date.now()).slice(-6)}`,campaignId:campaign.id,campaignName:campaign.name,amuletId:campaign.amuletId,amuletName:campaign.amuletName,variantName:campaign.variantName,customerId:customer.id,customerName:customer.name,customerPhone:customer.phone||'',quantity,unitPrice,total,orderDate:old?.orderDate||new Date().toISOString().slice(0,10),status:$('orderStatus').value,note:$('orderNote').value.trim(),createdAt:old?.createdAt||Date.now(),updatedAt:Date.now()};
  try{await putRecord('orders',order);if(!old&&deposit>0)await putRecord('payments',{id:crypto.randomUUID(),centerId:activeCenterId,orderId:order.id,orderNo:order.orderNo,amount:deposit,paymentDate:new Date().toISOString().slice(0,10),method:'deposit',note:'มัดจำตอนสร้างรายการจอง',status:'received',createdAt:Date.now()});$('orderDialog').close();await renderOrders();await refreshDashboard();}
  catch{showMessage('บันทึกไม่สำเร็จ','ไม่สามารถบันทึกรายการจองได้ กรุณาลองอีกครั้ง');}
+});
+
+
+let payingOrderId = null;
+function money(value){return Number(value||0).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2});}
+async function renderFinance(){
+ if(!db||!activeCenterId)return;
+ const orders=(await getOrdersForCenter()).filter(o=>o.status!=='cancelled');
+ const allPayments=await new Promise((resolve,reject)=>{const r=paymentStore().index('centerId').getAll(activeCenterId);r.onsuccess=()=>resolve(r.result.filter(p=>p.status!=='void'));r.onerror=()=>reject(r.error);});
+ const paidByOrder=new Map();
+ allPayments.forEach(p=>paidByOrder.set(p.orderId,(paidByOrder.get(p.orderId)||0)+Number(p.amount||0)));
+ const total=orders.reduce((s,o)=>s+Number(o.total||0),0);
+ const received=allPayments.filter(p=>orders.some(o=>o.id===p.orderId)).reduce((s,p)=>s+Number(p.amount||0),0);
+ const outstanding=Math.max(0,total-received);
+ $('financeBookingTotal').textContent='฿'+money(total);
+ $('financeReceivedTotal').textContent='฿'+money(received);
+ $('financeOutstandingTotal').textContent='฿'+money(outstanding);
+ const list=$('financeOrderList');list.replaceChildren();
+ if(!orders.length){const e=document.createElement('div');e.className='empty-state';e.textContent='ยังไม่มีรายการจองที่ใช้งานได้';list.append(e);}
+ for(const o of orders){
+  const got=paidByOrder.get(o.id)||0,due=Math.max(0,Number(o.total||0)-got);
+  const card=document.createElement('article');card.className='order-card';
+  const top=document.createElement('div');top.className='campaign-card-top';
+  const title=document.createElement('strong');title.textContent=o.orderNo+' · '+o.customerName;
+  const badge=document.createElement('span');badge.className='campaign-status';badge.textContent=due<=0?'ชำระครบ':'ค้างชำระ';
+  top.append(title,badge);
+  const detail=document.createElement('p');detail.textContent=o.campaignName+' · '+o.quantity+' องค์';
+  const amounts=document.createElement('p');amounts.className='order-amounts';amounts.textContent='ยอดจอง ฿'+money(o.total)+' · รับแล้ว ฿'+money(got)+' · ค้าง ฿'+money(due);
+  card.append(top,detail,amounts);
+  const actions=document.createElement('div');actions.className='customer-actions';
+  const history=document.createElement('button');history.type='button';history.className='text-button';history.textContent='ดูประวัติรับเงิน';history.addEventListener('click',()=>showPaymentHistory(o));
+  const add=document.createElement('button');add.type='button';add.className='text-button';add.textContent='＋ รับชำระ';add.disabled=due<=0;add.addEventListener('click',()=>openPaymentDialog(o,due));
+  actions.append(history,add);card.append(actions);list.append(card);
+ }
+ const recent=$('paymentHistoryList');recent.replaceChildren();
+ const recentRows=allPayments.sort((x,y)=>(y.createdAt||0)-(x.createdAt||0)).slice(0,20);
+ if(!recentRows.length){const e=document.createElement('div');e.className='empty-state';e.textContent='ยังไม่มีประวัติรับชำระเงิน';recent.append(e);}
+ for(const p of recentRows){
+  const card=document.createElement('article');card.className='customer-card';
+  const info=document.createElement('div');info.className='customer-info';
+  const name=document.createElement('strong');name.textContent=(p.orderNo||'รายการจอง')+' · รับเงิน ฿'+money(p.amount);
+  const meta=document.createElement('small');meta.textContent=(p.paymentDate||'ไม่ระบุวันที่')+' · '+({cash:'เงินสด',transfer:'โอนเงิน',other:'อื่น ๆ',deposit:'มัดจำ'}[p.method]||p.method||'ไม่ระบุช่องทาง');
+  info.append(name,meta);if(p.note){const note=document.createElement('p');note.textContent=p.note;info.append(note);}card.append(info);recent.append(card);
+ }
+}
+async function showPaymentHistory(order){
+ const payments=await getPaymentsForOrder(order.id);
+ const lines=payments.sort((a,b)=>(a.createdAt||0)-(b.createdAt||0)).map(p=>`${p.paymentDate||'-'} · ฿${money(p.amount)} · ${({cash:'เงินสด',transfer:'โอนเงิน',other:'อื่น ๆ',deposit:'มัดจำ'}[p.method]||p.method||'-')}${p.note?' · '+p.note:''}`);
+ showMessage('ประวัติรับเงิน '+order.orderNo,lines.length?lines.join('\\n'):'ยังไม่มีรายการรับเงิน');
+}
+function openPaymentDialog(order,due){
+ payingOrderId=order.id;$('paymentForm').reset();
+ $('paymentOrderLabel').textContent=order.orderNo+' · '+order.customerName;
+ $('paymentDueLabel').textContent='ยอดค้างชำระ ฿'+money(due);
+ $('paymentAmount').max=String(due);$('paymentAmount').value=String(due);
+ $('paymentDate').value=new Date().toISOString().slice(0,10);
+ $('paymentDialog').showModal();
+}
+$('backToFinanceDashboard').addEventListener('click',()=>showScreen('dashboardScreen'));
+$('closePaymentDialog').addEventListener('click',()=>$('paymentDialog').close());
+$('cancelPaymentDialog').addEventListener('click',()=>$('paymentDialog').close());
+$('paymentForm').addEventListener('submit',async e=>{
+ e.preventDefault();
+ const order=(await getOrdersForCenter()).find(o=>o.id===payingOrderId);
+ if(!order||order.status==='cancelled'){showMessage('ไม่พบรายการจอง','รายการนี้อาจถูกยกเลิกแล้ว');return;}
+ const payments=await getPaymentsForOrder(order.id);
+ const received=payments.reduce((s,p)=>s+Number(p.amount||0),0);
+ const due=Math.max(0,Number(order.total||0)-received);
+ const amount=Number($('paymentAmount').value);
+ if(!Number.isFinite(amount)||amount<=0||amount>due){showMessage('จำนวนเงินไม่ถูกต้อง','กรุณาระบุยอดรับชำระมากกว่า 0 และไม่เกินยอดค้าง ฿'+money(due));return;}
+ const record={id:crypto.randomUUID(),centerId:activeCenterId,orderId:order.id,orderNo:order.orderNo,amount,paymentDate:$('paymentDate').value,method:$('paymentMethod').value,note:$('paymentNote').value.trim(),status:'received',createdAt:Date.now()};
+ try{await putRecord('payments',record);$('paymentDialog').close();await renderFinance();await renderOrders();await refreshDashboard();showMessage('บันทึกรับเงินสำเร็จ','รับชำระ ฿'+money(amount)+' แล้ว');}
+ catch{showMessage('บันทึกไม่สำเร็จ','ไม่สามารถบันทึกรายการรับเงินได้ กรุณาลองอีกครั้ง');}
 });
 
 window.addEventListener('online', updateConnection);
