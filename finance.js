@@ -72,7 +72,7 @@
   addPanel();
   const screen=$('financeScreen');
   observer=new MutationObserver(()=>{if(!screen.classList.contains('hidden'))render().catch(console.error);});
-  observer.observe(screen,{attributes:true,attributeFilter:['class'],childList:true,subtree:true});
+  observer.observe(screen,{attributes:true,attributeFilter:['class']});
   document.addEventListener('financeextrasupdated',()=>window.refreshDashboard?.());
   document.querySelectorAll('[data-feature="finance"]').forEach(b=>b.addEventListener('click',()=>setTimeout(()=>render().catch(console.error),0)));
  }
