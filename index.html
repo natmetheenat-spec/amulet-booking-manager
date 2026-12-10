@@ -79,6 +79,19 @@
         <div class="section-heading"><h2>ประวัติรับเงินล่าสุด</h2></div><div id="paymentHistoryList" class="customer-list"></div>
         <p class="customer-footnote">การรับชำระแต่ละครั้งจะบันทึกเป็นรายการใหม่ ไม่เขียนทับประวัติเดิม</p>
       </section>
+      <section id="reportScreen" class="screen hidden">
+        <button class="back-button" id="backToReportDashboard">‹ <span>กลับหน้าภาพรวม</span></button>
+        <div class="page-heading"><p class="eyebrow">สรุปยอดขายและนำส่ง</p><h1>รายงานยอดส่งหัวศูนย์</h1><p class="muted" id="reportCenterLabel"></p></div>
+        <div class="summary-grid report-summary">
+          <article class="metric-card"><span class="metric-label">ยอดขายรวม</span><strong id="reportGrossTotal">฿0.00</strong><small>จากรายการจองที่ไม่ถูกยกเลิก</small></article>
+          <article class="metric-card"><span class="metric-label">ส่วนแบ่งของเรา</span><strong id="reportShareTotal">฿0.00</strong><small>คำนวณตามเปอร์เซ็นต์รายรุ่น</small></article>
+          <article class="metric-card"><span class="metric-label">ยอดส่งหัวศูนย์จากเงินที่รับแล้ว</span><strong id="reportCenterDue">฿0.00</strong><small>รับเงินจริงหักส่วนแบ่งตามสัดส่วน</small></article>
+          <article class="metric-card"><span class="metric-label">ยอดค้างจากลูกค้า</span><strong id="reportCustomerDue">฿0.00</strong><small>ยอดใบจองหักยอดรับเงินจริง</small></article>\n          <article class="metric-card"><span class="metric-label">รับเงินจริงรวม</span><strong id="reportReceivedTotal">฿0.00</strong><small>รวมเงินมัดจำและรับชำระเพิ่ม</small></article>
+        </div>
+        <div class="section-heading report-heading"><h2>สรุปแยกตามรอบจองและเนื้อพระ</h2><span id="reportRowCount" class="count">0 รุ่น</span></div>
+        <div id="reportList" class="customer-list"></div>
+        <p class="customer-footnote">รายงานนี้คำนวณจากยอดจองที่บันทึกไว้ ไม่ใช่หลักฐานการโอนเงินให้หัวศูนย์ กรุณาตรวจสอบยอดก่อนนำส่งทุกครั้ง</p>
+      </section>
       <section id="dashboardScreen" class="screen hidden">
         <button class="back-button" id="backToCenters">‹ <span>เปลี่ยนหัวศูนย์</span></button>
         <div class="dashboard-title"><div><p class="eyebrow">ภาพรวมศูนย์จอง</p><h1 id="activeCenterName">หัวศูนย์</h1></div><div class="center-avatar">ศ</div></div>
@@ -183,6 +196,6 @@
     </form>
   </dialog>
   <dialog id="messageDialog" class="modal message-modal"><div class="message-content"><div class="message-symbol">i</div><h2 id="messageTitle">แจ้งให้ทราบ</h2><p id="messageBody"></p><button class="primary-button full" id="messageOk">รับทราบ</button></div></dialog>
-  <script src="app.js?v=0.9.0"></script>
+  <script src="app.js?v=0.11.0"></script>
 </body>
 </html>

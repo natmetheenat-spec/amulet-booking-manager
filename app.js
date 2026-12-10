@@ -115,7 +115,7 @@ function deleteCustomer(id) {
   });
 }
 function showScreen(id) {
-  ['centerScreen','dashboardScreen','customerScreen','amuletScreen','campaignScreen','orderScreen','financeScreen'].forEach(screenId => $(screenId).classList.toggle('hidden', screenId !== id));
+  ['centerScreen','dashboardScreen','customerScreen','amuletScreen','campaignScreen','orderScreen','financeScreen','reportScreen'].forEach(screenId => $(screenId).classList.toggle('hidden', screenId !== id));
 }
 async function renderCustomers() {
   if (!db || !activeCenterId) return;
@@ -203,8 +203,10 @@ document.querySelectorAll('[data-feature]').forEach(button => button.addEventLis
     $('financeCenterLabel').textContent = `หัวศูนย์: ${$('activeCenterName').textContent}`;
     showScreen('financeScreen'); await renderFinance(); return;
   }
-  const names = { reports:'รายงาน' };
-  showMessage(`กำลังเตรียม${names[button.dataset.feature]}`, 'เมนูนี้ยังอยู่ในแผนพัฒนาระยะถัดไป');
+  if (button.dataset.feature === 'reports') {
+    $('reportCenterLabel').textContent = `หัวศูนย์: ${$('activeCenterName').textContent}`;
+    showScreen('reportScreen'); await renderSettlementReport(); return;
+  }
 }));
 
 let editingAmuletId = null;
@@ -604,7 +606,59 @@ $('paymentForm').addEventListener('submit',async e=>{
  catch{showMessage('บันทึกไม่สำเร็จ','ไม่สามารถบันทึกรายการรับเงินได้ กรุณาลองอีกครั้ง');}
 });
 
-window.addEventListener('online', updateConnection);
+
+async function renderSettlementReport(){
+ if(!db||!activeCenterId)return;
+ const [orders,allPayments]=await Promise.all([
+  getOrdersForCenter(),
+  new Promise((resolve,reject)=>{const r=paymentStore().index('centerId').getAll(activeCenterId);r.onsuccess=()=>resolve(r.result.filter(p=>p.status==='received'));r.onerror=()=>reject(r.error);})
+ ]);
+ const validOrders=orders.filter(o=>o.status!=='cancelled');
+ const orderIds=new Set(validOrders.map(o=>o.id));
+ const payments=allPayments.filter(p=>orderIds.has(p.orderId));
+ const paidByOrder=new Map();
+ for(const p of payments)paidByOrder.set(p.orderId,(paidByOrder.get(p.orderId)||0)+Number(p.amount||0));
+ const gross=validOrders.reduce((sum,o)=>sum+Number(o.total||0),0);
+ const share=validOrders.reduce((sum,o)=>sum+Number(o.shareAmount??(Number(o.total||0)*Number(o.sharePercent||0)/100)),0);
+ const received=payments.reduce((sum,p)=>sum+Number(p.amount||0),0);
+ const customerDue=validOrders.reduce((sum,o)=>sum+Math.max(0,Number(o.total||0)-(paidByOrder.get(o.id)||0)),0);
+ const collectedShare=validOrders.reduce((sum,o)=>{
+  const orderTotal=Number(o.total||0),got=paidByOrder.get(o.id)||0;
+  const rate=orderTotal>0?Number(o.shareAmount??(orderTotal*Number(o.sharePercent||0)/100))/orderTotal:0;
+  return sum+got*rate;
+ },0);
+ $('reportGrossTotal').textContent='฿'+money(gross);
+ $('reportShareTotal').textContent='฿'+money(share);
+ $('reportCenterDue').textContent='฿'+money(Math.max(0,received-collectedShare));
+ $('reportCustomerDue').textContent='฿'+money(customerDue);
+ $('reportReceivedTotal').textContent='฿'+money(received);
+ const grouped=new Map();
+ for(const o of validOrders){
+  const key=[o.campaignId||o.campaignName||'unknown',o.variantName||'ไม่ระบุเนื้อพระ'].join('::');
+  if(!grouped.has(key))grouped.set(key,{name:o.campaignName||'ไม่ระบุรอบ',amuletName:o.amuletName||'',variantName:o.variantName||'ไม่ระบุเนื้อพระ',quantity:0,gross:0,share:0,received:0,customerDue:0,centerDue:0,sharePercent:Number(o.sharePercent||0)});
+  const row=grouped.get(key),total=Number(o.total||0),got=paidByOrder.get(o.id)||0;
+  const orderShare=Number(o.shareAmount??(total*Number(o.sharePercent||0)/100));
+  const ratio=total>0?orderShare/total:0;
+  row.quantity+=Number(o.quantity||0);row.gross+=total;row.share+=orderShare;
+  row.received+=got;row.customerDue+=Math.max(0,total-got);row.centerDue+=Math.max(0,got-got*ratio);
+ }
+ const rows=[...grouped.values()].sort((a,b)=>(a.name+' '+a.variantName).localeCompare(b.name+' '+b.variantName,'th'));
+ $('reportRowCount').textContent=rows.length+' รายการ';
+ const list=$('reportList');list.replaceChildren();
+ if(!rows.length){const empty=document.createElement('div');empty.className='empty-state';empty.textContent='ยังไม่มีรายการจองสำหรับสรุปยอด';list.append(empty);return;}
+ for(const row of rows){
+  const card=document.createElement('article');card.className='report-card';
+  const title=document.createElement('strong');title.textContent=row.name;
+  const detail=document.createElement('small');detail.textContent=[row.amuletName,row.variantName].filter(Boolean).join(' · ');
+  const qty=document.createElement('p');qty.textContent='ขายได้ '+row.quantity.toLocaleString('th-TH')+' องค์ · ส่วนแบ่งเรา '+row.sharePercent.toLocaleString('th-TH')+'%';
+  const grossLine=document.createElement('p');grossLine.textContent='ยอดตามใบจอง ฿'+money(row.gross)+' · ส่วนแบ่งรวม ฿'+money(row.share);
+  const receivedLine=document.createElement('p');receivedLine.textContent='รับเงินจริง ฿'+money(row.received)+' · ลูกค้าค้าง ฿'+money(row.customerDue);
+  const centerLine=document.createElement('p');centerLine.className='report-center-amount';centerLine.textContent='ยอดส่งหัวศูนย์จากเงินที่รับแล้ว ฿'+money(row.centerDue);
+  card.append(title,detail,qty,grossLine,receivedLine,centerLine);list.append(card);
+ }
+}
+$('backToReportDashboard').addEventListener('click',()=>showScreen('dashboardScreen'));
+\nwindow.addEventListener('online', updateConnection);
 window.addEventListener('offline', updateConnection);
 function updateConnection() { $('connectionText').textContent = navigator.onLine ? 'พร้อมใช้งาน' : 'ออฟไลน์'; }
 updateConnection();
