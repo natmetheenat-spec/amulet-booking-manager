@@ -60,6 +60,13 @@
         <p class="customer-footnote">รอบเปิดจองแยกตามหัวศูนย์ ราคาจองจะบันทึกเป็นข้อมูล ณ วันที่สร้างรอบ</p>
       </section>
 
+      <section id="orderScreen" class="screen hidden">
+        <button class="back-button" id="backToOrdersDashboard">‹ <span>กลับหน้าภาพรวม</span></button>
+        <div class="page-heading"><p class="eyebrow">ทะเบียนรายการจอง</p><h1>รายการจอง</h1><p class="muted" id="orderCenterLabel"></p></div>
+        <div class="customer-toolbar"><input id="orderSearch" type="search" placeholder="ค้นหาเลขจอง ชื่อลูกค้า หรือรุ่นพระ"><button class="primary-button" id="addOrderBtn">＋ เพิ่มรายการจอง</button></div>
+        <div class="section-heading"><h2>รายการจองทั้งหมด</h2><span id="orderCount" class="count">0 รายการ</span></div><div id="orderList" class="customer-list"></div>
+        <p class="customer-footnote">รายการจองและประวัติรับมัดจำแยกตามหัวศูนย์ การแก้ไขไม่เปลี่ยนประวัติรับเงินเดิม</p>
+      </section>
       <section id="dashboardScreen" class="screen hidden">
         <button class="back-button" id="backToCenters">‹ <span>เปลี่ยนหัวศูนย์</span></button>
         <div class="dashboard-title"><div><p class="eyebrow">ภาพรวมศูนย์จอง</p><h1 id="activeCenterName">หัวศูนย์</h1></div><div class="center-avatar">ศ</div></div>
@@ -82,7 +89,7 @@
         <div class="bottom-note">ข้อมูลของหัวศูนย์นี้ถูกแยกจากหัวศูนย์อื่น</div>
       </section>
     </main>
-    <footer>AMULET BOOKING MANAGER <span>•</span> เวอร์ชันทดลอง 0.4.1</footer>
+    <footer>AMULET BOOKING MANAGER <span>•</span> เวอร์ชันทดลอง 0.5</footer>
   </div>
 
   <dialog id="customerDialog" class="modal">
@@ -113,6 +120,18 @@
       <div class="modal-actions"><button type="button" class="secondary-button" id="cancelAmuletDialog">ยกเลิก</button><button type="submit" class="primary-button">บันทึกข้อมูล</button></div>
     </form>
   </dialog>
+  <dialog id="orderDialog" class="modal"><form id="orderForm" method="dialog">
+    <div class="modal-head"><div><p class="eyebrow">บันทึกรายการประจำหัวศูนย์</p><h2 id="orderDialogTitle">เพิ่มรายการจอง</h2></div><button type="button" class="close-button" id="closeOrderDialog">×</button></div>
+    <label for="orderCampaign">รอบเปิดจอง <b>*</b></label><select id="orderCampaign" required></select><p id="orderCampaignInfo" class="form-hint"></p>
+    <label for="orderCustomer">ลูกค้าผู้จอง <b>*</b></label><select id="orderCustomer" required></select>
+    <label for="orderQuantity">จำนวนจอง (องค์) <b>*</b></label><input id="orderQuantity" type="number" min="1" step="1" value="1" required>
+    <label for="orderPrice">ราคาจองต่อองค์ (บาท) <b>*</b></label><input id="orderPrice" type="number" min="0" step="0.01" required>
+    <label for="orderDeposit">รับมัดจำครั้งแรก (บาท)</label><input id="orderDeposit" type="number" min="0" step="0.01" value="0"><p id="orderDepositHint" class="form-hint"></p>
+    <label for="orderStatus">สถานะรายการ</label><select id="orderStatus"><option value="reserved">จองแล้ว</option><option value="delivered">ส่งมอบแล้ว</option></select>
+    <label for="orderNote">หมายเหตุ</label><textarea id="orderNote" rows="2" maxlength="500"></textarea>
+    <p class="form-hint">ยอดค้าง = ยอดจองหักเงินที่รับแล้ว การรับชำระเพิ่มและคืนเงินจะอยู่ในเมนูการเงินรุ่นถัดไป</p>
+    <div class="modal-actions"><button type="button" class="secondary-button" id="cancelOrderDialog">ยกเลิก</button><button type="submit" class="primary-button">บันทึกรายการจอง</button></div>
+  </form></dialog>
   <dialog id="campaignDialog" class="modal">
     <form id="campaignForm" method="dialog">
       <div class="modal-head"><div><p class="eyebrow">ข้อมูลประจำหัวศูนย์</p><h2 id="campaignDialogTitle">สร้างรอบเปิดจอง</h2></div><button type="button" class="close-button" id="closeCampaignDialog">×</button></div>
@@ -140,6 +159,6 @@
     </form>
   </dialog>
   <dialog id="messageDialog" class="modal message-modal"><div class="message-content"><div class="message-symbol">i</div><h2 id="messageTitle">แจ้งให้ทราบ</h2><p id="messageBody"></p><button class="primary-button full" id="messageOk">รับทราบ</button></div></dialog>
-  <script src="app.js?v=0.4.1"></script>
+  <script src="app.js?v=0.5"></script>
 </body>
 </html>
