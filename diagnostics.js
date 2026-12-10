@@ -34,44 +34,54 @@
     panel.style.display = 'block';
     const heading = document.createElement('strong');
     heading.textContent = 'ผลตรวจฐานข้อมูล (อ่านอย่างเดียว)';
-    panel.append(heading, line('สถานะ', 'กำลังตรวจสอบ…'));
+    panel.append(heading, line('สถานะ', 'กำลังตรวจสอบฐานข้อมูลเดิมโดยตรง…'));
     button.disabled = true;
+    let database = null;
     try {
-      const database = window.appDatabase;
-      if (!database) throw new Error('ยังไม่ได้เชื่อมต่อฐานข้อมูลของแอป');
+      database = await new Promise((resolve, reject) => {
+        const request = indexedDB.open('amulet-booking-manager');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error('เปิดฐานข้อมูลเดิมไม่สำเร็จ'));
+        request.onblocked = () => reject(new Error('มีแท็บอื่นกำลังใช้งานฐานข้อมูล กรุณาปิดแท็บเว็บนี้ที่เปิดซ้ำ แล้วลองอีกครั้ง'));
+      });
       panel.replaceChildren(heading);
       panel.append(
         line('ชื่อฐานข้อมูล', database.name),
         line('เวอร์ชันฐานข้อมูล', database.version),
-        line('ตารางที่พบ', Array.from(database.objectStoreNames).join(', ') || 'ไม่พบ')
+        line('ตารางที่พบ', Array.from(database.objectStoreNames).join(', ') || 'ไม่พบตาราง')
       );
       const names = Array.from(database.objectStoreNames);
-      const tx = database.transaction(names, 'readonly');
-      const counts = await Promise.all(names.map(name => new Promise((resolve, reject) => {
-        const request = tx.objectStore(name).count();
-        request.onsuccess = () => resolve({ name, count: request.result });
-        request.onerror = () => reject(request.error || new Error('อ่านตาราง ' + name + ' ไม่สำเร็จ'));
-      })));
-      counts.forEach(item => panel.append(line('จำนวน ' + item.name, item.count + ' รายการ')));
-      if (names.includes('centers')) {
-        const readTx = database.transaction('centers', 'readonly');
-        const request = readTx.objectStore('centers').getAll();
-        const centers = await new Promise((resolve, reject) => {
-          request.onsuccess = () => resolve(request.result || []);
-          request.onerror = () => reject(request.error || new Error('อ่านรายชื่อหัวศูนย์ไม่สำเร็จ'));
-        });
-        panel.append(line('หัวศูนย์ที่พบ', centers.length ? centers.map(c => c.name || '(ไม่มีชื่อ)').join(' / ') : 'ไม่พบรายการในตาราง centers'));
+      if (!names.length) {
+        panel.append(line('ผลตรวจ', 'พบฐานข้อมูล แต่ไม่มีตารางข้อมูล'));
       } else {
-        panel.append(line('หัวศูนย์ที่พบ', 'ไม่มีตาราง centers ในฐานข้อมูลนี้'));
+        const counts = await Promise.all(names.map(name => new Promise((resolve, reject) => {
+          const tx = database.transaction(name, 'readonly');
+          const request = tx.objectStore(name).count();
+          request.onsuccess = () => resolve({ name, count: request.result });
+          request.onerror = () => reject(request.error || new Error('อ่านตาราง ' + name + ' ไม่สำเร็จ'));
+        })));
+        counts.forEach(item => panel.append(line('จำนวน ' + item.name, item.count + ' รายการ')));
+        if (names.includes('centers')) {
+          const tx = database.transaction('centers', 'readonly');
+          const request = tx.objectStore('centers').getAll();
+          const centers = await new Promise((resolve, reject) => {
+            request.onsuccess = () => resolve(request.result || []);
+            request.onerror = () => reject(request.error || new Error('อ่านรายชื่อหัวศูนย์ไม่สำเร็จ'));
+          });
+          panel.append(line('หัวศูนย์ที่พบ', centers.length ? centers.map(c => c.name || '(ไม่มีชื่อ)').join(' / ') : 'ตาราง centers ว่าง'));
+        } else {
+          panel.append(line('หัวศูนย์ที่พบ', 'ไม่มีตาราง centers ในฐานข้อมูลนี้'));
+        }
       }
       if (navigator.storage && navigator.storage.estimate) {
         const estimate = await navigator.storage.estimate();
         panel.append(line('พื้นที่จัดเก็บรวมของเว็บไซต์', Math.round((estimate.usage || 0) / 1024) + ' kB'));
       }
-      panel.append(line('ข้อควรทราบ', 'การตรวจนี้ไม่แก้ไข ไม่ย้าย และไม่ลบข้อมูล'));
+      panel.append(line('ข้อควรทราบ', 'ตรวจด้วยโหมดอ่านอย่างเดียว ไม่มีการแก้ไขหรือลบข้อมูล'));
     } catch (error) {
       panel.replaceChildren(heading, line('เกิดข้อผิดพลาด', error && error.message ? error.message : String(error)));
     } finally {
+      if (database) database.close();
       button.disabled = false;
     }
   });
