@@ -115,7 +115,7 @@ function deleteCustomer(id) {
   });
 }
 function showScreen(id) {
-  ['centerScreen','dashboardScreen','customerScreen'].forEach(screenId => $(screenId).classList.toggle('hidden', screenId !== id));
+  ['centerScreen','dashboardScreen','customerScreen','amuletScreen'].forEach(screenId => $(screenId).classList.toggle('hidden', screenId !== id));
 }
 async function renderCustomers() {
   if (!db || !activeCenterId) return;
@@ -181,9 +181,123 @@ document.querySelectorAll('[data-feature]').forEach(button => button.addEventLis
     $('customerCenterLabel').textContent = `หัวศูนย์: ${$('activeCenterName').textContent}`;
     $('customerSearch').value = ''; showScreen('customerScreen'); await renderCustomers(); return;
   }
-  const names = { amulets:'ทะเบียนรุ่นพระ', campaigns:'ระบบเปิดจอง', orders:'รายการจอง', finance:'ระบบการเงิน', reports:'รายงาน' };
-  showMessage(`กำลังเตรียม${names[button.dataset.feature]}`, 'เมนูนี้ยังอยู่ในแผนพัฒนาระยะถัดไป ขณะนี้สามารถจัดการทะเบียนลูกค้าแยกตามหัวศูนย์ได้แล้ว');
+  if (button.dataset.feature === 'amulets') {
+    $('amuletCenterLabel').textContent = `หัวศูนย์: ${$('activeCenterName').textContent}`;
+    $('amuletSearch').value = '';
+    showScreen('amuletScreen');
+    await renderAmulets();
+    return;
+  }
+  const names = { campaigns:'ระบบเปิดจอง', orders:'รายการจอง', finance:'ระบบการเงิน', reports:'รายงาน' };
+  showMessage(`กำลังเตรียม${names[button.dataset.feature]}`, 'เมนูนี้ยังอยู่ในแผนพัฒนาระยะถัดไป');
 }));
+
+let editingAmuletId = null;
+function amuletStore(mode = 'readonly') { return transaction('amulets', mode); }
+function getAmuletsForCenter() {
+  return new Promise((resolve, reject) => {
+    const req = amuletStore().index('centerId').getAll(activeCenterId);
+    req.onsuccess = () => resolve(req.result.sort((a,b) => a.name.localeCompare(b.name, 'th')));
+    req.onerror = () => reject(req.error);
+  });
+}
+function addVariantRow(variant = {}) {
+  const row = document.createElement('div');
+  row.className = 'variant-row';
+  const name = document.createElement('input'); name.className = 'variant-name'; name.maxLength = 80; name.placeholder = 'ชื่อเนื้อพระ เช่น เนื้อทองแดง'; name.required = true;
+  const qty = document.createElement('input'); qty.className = 'variant-quantity'; qty.type = 'number'; qty.min = '0'; qty.step = '1'; qty.inputMode = 'numeric'; qty.placeholder = 'จำนวนสร้าง';
+  const price = document.createElement('input'); price.className = 'variant-price'; price.type = 'number'; price.min = '0'; price.step = '0.01'; price.inputMode = 'decimal'; price.placeholder = 'ราคาจอง (บาท)';
+  const cost = document.createElement('input'); cost.className = 'variant-cost'; cost.type = 'number'; cost.min = '0'; cost.step = '0.01'; cost.inputMode = 'decimal'; cost.placeholder = 'ต้นทุน/องค์ (บาท)';
+  const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'text-button danger remove-variant'; remove.textContent = 'ลบเนื้อ';
+  name.value = variant.name || ''; qty.value = variant.quantity ?? ''; price.value = variant.bookingPrice ?? ''; cost.value = variant.unitCost ?? '';
+  remove.addEventListener('click', () => { if ($('variantRows').children.length > 1) row.remove(); });
+  row.append(name, qty, price, cost, remove); $('variantRows').append(row);
+}
+function openAmuletDialog(item = null) {
+  editingAmuletId = item?.id || null;
+  $('amuletForm').reset();
+  $('amuletDialogTitle').textContent = item ? 'แก้ไขข้อมูลรุ่นพระ' : 'เพิ่มรุ่นพระ';
+  $('amuletName').value = item?.name || '';
+  $('amuletTemple').value = item?.temple || '';
+  $('amuletMonk').value = item?.monk || '';
+  $('amuletYear').value = item?.year || '';
+  $('amuletDescription').value = item?.description || '';
+  $('variantRows').replaceChildren();
+  (item?.variants?.length ? item.variants : [{}]).forEach(addVariantRow);
+  $('amuletDialog').showModal();
+}
+async function renderAmulets() {
+  if (!db || !activeCenterId) return;
+  const query = $('amuletSearch').value.trim().toLocaleLowerCase('th');
+  const items = await getAmuletsForCenter();
+  const filtered = items.filter(item =>
+    [item.name,item.temple,item.monk,item.year,item.description,...(item.variants || []).map(v => v.name)]
+      .some(value => String(value || '').toLocaleLowerCase('th').includes(query))
+  );
+  $('amuletCount').textContent = `${filtered.length} รุ่น`;
+  const list = $('amuletList'); list.replaceChildren();
+  if (!filtered.length) {
+    const empty = document.createElement('div'); empty.className = 'empty-state';
+    const strong = document.createElement('strong'); strong.textContent = query ? 'ไม่พบรุ่นพระที่ค้นหา' : 'ยังไม่มีทะเบียนรุ่นพระ';
+    const p = document.createElement('p'); p.textContent = 'กด “เพิ่มรุ่นพระ” เพื่อเริ่มบันทึกข้อมูล';
+    empty.append(strong,p); list.append(empty); return;
+  }
+  filtered.forEach(item => {
+    const card = document.createElement('article'); card.className = 'amulet-card';
+    const info = document.createElement('div'); info.className = 'amulet-info';
+    const name = document.createElement('strong'); name.textContent = item.name;
+    const meta = document.createElement('small'); meta.textContent = [item.temple,item.monk,item.year].filter(Boolean).join(' · ') || 'ยังไม่ได้ระบุวัด พระเกจิ หรือปีที่สร้าง';
+    info.append(name,meta);
+    (item.variants || []).forEach(variant => {
+      const line = document.createElement('p'); line.className = 'variant-summary';
+      const price = Number(variant.bookingPrice || 0).toLocaleString('th-TH', {minimumFractionDigits:2,maximumFractionDigits:2});
+      line.textContent = `${variant.name} · สร้าง ${variant.quantity || 0} · จอง ฿${price}`;
+      info.append(line);
+    });
+    if (item.description) { const desc = document.createElement('p'); desc.className = 'amulet-description'; desc.textContent = item.description; info.append(desc); }
+    const actions = document.createElement('div'); actions.className = 'customer-actions';
+    const edit = document.createElement('button'); edit.className = 'text-button'; edit.textContent = 'แก้ไข'; edit.addEventListener('click', () => openAmuletDialog(item));
+    const remove = document.createElement('button'); remove.className = 'text-button danger'; remove.textContent = 'ลบ';
+    remove.addEventListener('click', async () => {
+      if (!confirm(`ต้องการลบรุ่น “${item.name}” หรือไม่?`)) return;
+      try {
+        await new Promise((resolve,reject) => { const req = amuletStore('readwrite').delete(item.id); req.onsuccess = resolve; req.onerror = () => reject(req.error); });
+        await renderAmulets();
+      } catch { showMessage('ลบข้อมูลไม่สำเร็จ','กรุณาลองอีกครั้ง'); }
+    });
+    actions.append(edit,remove); card.append(info,actions); list.append(card);
+  });
+}
+$('backToAmuletDashboard').addEventListener('click', () => showScreen('dashboardScreen'));
+$('addAmuletBtn').addEventListener('click', () => openAmuletDialog());
+$('closeAmuletDialog').addEventListener('click', () => $('amuletDialog').close());
+$('cancelAmuletDialog').addEventListener('click', () => $('amuletDialog').close());
+$('addVariantBtn').addEventListener('click', () => addVariantRow());
+$('amuletSearch').addEventListener('input', renderAmulets);
+$('amuletForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const name = $('amuletName').value.trim();
+  if (!name || !activeCenterId) return;
+  const variants = [...$('variantRows').querySelectorAll('.variant-row')].map(row => ({
+    name: row.querySelector('.variant-name').value.trim(),
+    quantity: Number(row.querySelector('.variant-quantity').value || 0),
+    bookingPrice: Number(row.querySelector('.variant-price').value || 0),
+    unitCost: Number(row.querySelector('.variant-cost').value || 0)
+  })).filter(variant => variant.name);
+  if (!variants.length) { showMessage('กรุณาระบุเนื้อพระ','เพิ่มเนื้อพระอย่างน้อย 1 รายการก่อนบันทึก'); return; }
+  const existing = editingAmuletId ? (await getAmuletsForCenter()).find(item => item.id === editingAmuletId) : null;
+  const item = {
+    id: editingAmuletId || crypto.randomUUID(), centerId: activeCenterId, name,
+    temple: $('amuletTemple').value.trim(), monk: $('amuletMonk').value.trim(),
+    year: $('amuletYear').value.trim(), description: $('amuletDescription').value.trim(),
+    variants, createdAt: existing?.createdAt || Date.now(), updatedAt: Date.now()
+  };
+  try {
+    await new Promise((resolve,reject) => { const req = amuletStore('readwrite').put(item); req.onsuccess = resolve; req.onerror = () => reject(req.error); });
+    $('amuletDialog').close(); await renderAmulets();
+  } catch { showMessage('บันทึกไม่สำเร็จ','ไม่สามารถบันทึกทะเบียนรุ่นพระได้ กรุณาลองอีกครั้ง'); }
+});
+
 window.addEventListener('online', updateConnection);
 window.addEventListener('offline', updateConnection);
 function updateConnection() { $('connectionText').textContent = navigator.onLine ? 'พร้อมใช้งาน' : 'ออฟไลน์'; }
