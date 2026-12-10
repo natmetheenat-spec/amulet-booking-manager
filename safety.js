@@ -32,11 +32,13 @@
       if(name==='settings')continue; // Never overwrite device PIN/security settings from a backup.
       const rows=Array.isArray(parsed.data[name])?parsed.data[name]:[];
       const safe=rows.filter(row=>row&&typeof row==='object'&&typeof row.id==='string'&&
-        (name==='centers'||(typeof row.centerId==='string'&&(knownCenters.has(row.centerId)||incomingIds.has(row.centerId)))));
-      if(!safe.length){counts[name]=0;continue;}
-      const tx=dbRef.transaction(name,'readwrite');const store=tx.objectStore(name);
-      for(const row of safe)store.put(row);
-      await txDone(tx);counts[name]=safe.length;
+        (name==='centers'||(name==='auditLogs'&&!row.centerId)||(typeof row.centerId==='string'&&(knownCenters.has(row.centerId)||incomingIds.has(row.centerId)))));
+      const tx=dbRef.transaction(name,'readwrite');const store=tx.objectStore(name);let inserted=0;
+      for(const row of safe){
+        const check=store.get(row.id);
+        check.onsuccess=()=>{if(check.result===undefined){store.add(row);inserted++;}};
+      }
+      await txDone(tx);counts[name]=inserted;
     }
     await audit('backup_restore',JSON.stringify(counts));
     return counts;
