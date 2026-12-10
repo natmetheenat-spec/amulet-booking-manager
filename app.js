@@ -234,7 +234,7 @@ function addVariantRow(variant = {}) {
     if (batch > 0) {
       cost.readOnly = true;
       cost.placeholder = 'คำนวณอัตโนมัติ';
-      cost.value = count > 0 ? (batch / count).toFixed(2).replace(/\\.00$/, '') : '';
+      cost.value = count > 0 ? (batch / count).toFixed(2).replace(/[.]00$/, '') : '';
       preview.textContent = count > 0
         ? 'คำนวณแล้ว: ' + money(batch / count) + ' บาท/องค์ (ต้นทุนรวม ' + money(batch) + ' บาท)'
         : 'กรอกจำนวนสร้างเพื่อคำนวณต้นทุนต่อองค์';
