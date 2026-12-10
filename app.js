@@ -223,10 +223,15 @@ function addVariantRow(variant = {}) {
   const qty = document.createElement('input'); qty.className = 'variant-quantity'; qty.type = 'number'; qty.min = '0'; qty.step = '1'; qty.inputMode = 'numeric'; qty.placeholder = 'จำนวนสร้าง';
   const price = document.createElement('input'); price.className = 'variant-price'; price.type = 'number'; price.min = '0'; price.step = '0.01'; price.inputMode = 'decimal'; price.placeholder = 'ราคาจอง (บาท)';
   const cost = document.createElement('input'); cost.className = 'variant-cost'; cost.type = 'number'; cost.min = '0'; cost.step = '0.01'; cost.inputMode = 'decimal'; cost.placeholder = 'ต้นทุน/องค์ (บาท)';
+  const batchCost = document.createElement('input'); batchCost.className = 'variant-batch-cost'; batchCost.type = 'number'; batchCost.min = '0'; batchCost.step = '0.01'; batchCost.inputMode = 'decimal'; batchCost.placeholder = 'ต้นทุนรวมทั้งรุ่น (บาท)';
   const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'text-button danger remove-variant'; remove.textContent = 'ลบเนื้อ';
-  name.value = variant.name || ''; qty.value = variant.quantity ?? ''; price.value = variant.bookingPrice ?? ''; cost.value = variant.unitCost ?? '';
+  name.value = variant.name || ''; qty.value = variant.quantity ?? ''; price.value = variant.bookingPrice ?? '';
+  cost.value = variant.costBasis === 'batch_total' ? '' : (variant.unitCost ?? '');
+  batchCost.value = variant.batchTotalCost ?? '';
+  const clearOther = (source,target) => source.addEventListener('input',()=>{if(source.value && Number(source.value)>0)target.value='';});
+  clearOther(cost,batchCost); clearOther(batchCost,cost);
   remove.addEventListener('click', () => { if ($('variantRows').children.length > 1) row.remove(); });
-  row.append(name, qty, price, cost, remove); $('variantRows').append(row);
+  row.append(name, qty, price, cost, batchCost, remove); $('variantRows').append(row);
 }
 function openAmuletDialog(item = null) {
   editingAmuletId = item?.id || null;
@@ -293,13 +298,22 @@ $('amuletForm').addEventListener('submit', async event => {
   event.preventDefault();
   const name = $('amuletName').value.trim();
   if (!name || !activeCenterId) return;
-  const variants = [...$('variantRows').querySelectorAll('.variant-row')].map(row => ({
-    name: row.querySelector('.variant-name').value.trim(),
-    quantity: Number(row.querySelector('.variant-quantity').value || 0),
-    bookingPrice: Number(row.querySelector('.variant-price').value || 0),
-    unitCost: Number(row.querySelector('.variant-cost').value || 0)
-  })).filter(variant => variant.name);
+  const variants = [...$('variantRows').querySelectorAll('.variant-row')].map(row => {
+    const quantity=Number(row.querySelector('.variant-quantity').value||0);
+    const unitInput=Number(row.querySelector('.variant-cost').value||0);
+    const batchInput=Number(row.querySelector('.variant-batch-cost').value||0);
+    const usesBatch=batchInput>0;
+    return {
+      name:row.querySelector('.variant-name').value.trim(),quantity,
+      bookingPrice:Number(row.querySelector('.variant-price').value||0),
+      costBasis:usesBatch?'batch_total':'per_unit',
+      batchTotalCost:usesBatch?batchInput:0,
+      unitCost:usesBatch&&quantity>0?Number((batchInput/quantity).toFixed(2)):unitInput
+    };
+  }).filter(variant=>variant.name);
   if (!variants.length) { showMessage('กรุณาระบุเนื้อพระ','เพิ่มเนื้อพระอย่างน้อย 1 รายการก่อนบันทึก'); return; }
+  const invalidCost=variants.find(v=>v.costBasis==='batch_total'&&v.quantity<=0);
+  if(invalidCost){showMessage('ระบุจำนวนสร้างก่อน','การกรอกต้นทุนรวมทั้งรุ่นต้องระบุจำนวนสร้างมากกว่า 0 องค์ เพื่อคำนวณต้นทุนต่อองค์');return;}
   const existing = editingAmuletId ? (await getAmuletsForCenter()).find(item => item.id === editingAmuletId) : null;
   const item = {
     id: editingAmuletId || crypto.randomUUID(), centerId: activeCenterId, name,
