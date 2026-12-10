@@ -42,6 +42,15 @@
         <p class="customer-footnote">รายชื่อนี้จัดเก็บแยกเฉพาะหัวศูนย์ที่กำลังใช้งาน</p>
       </section>
 
+      <section id="amuletScreen" class="screen hidden">
+        <button class="back-button" id="backToAmuletDashboard">‹ <span>กลับหน้าภาพรวม</span></button>
+        <div class="page-heading"><p class="eyebrow">ทะเบียนข้อมูลวัตถุมงคล</p><h1>ทะเบียนรุ่นพระ</h1><p class="muted" id="amuletCenterLabel"></p></div>
+        <div class="customer-toolbar"><input id="amuletSearch" type="search" placeholder="ค้นหาชื่อรุ่น วัด พระเกจิ หรือเนื้อพระ" aria-label="ค้นหารุ่นพระ"><button class="primary-button" id="addAmuletBtn">＋ เพิ่มรุ่นพระ</button></div>
+        <div class="section-heading"><h2>รายการรุ่นพระ</h2><span id="amuletCount" class="count">0 รุ่น</span></div>
+        <div id="amuletList" class="customer-list"></div>
+        <p class="customer-footnote">ข้อมูลรุ่นพระและเนื้อพระแยกเฉพาะหัวศูนย์ที่กำลังใช้งาน</p>
+      </section>
+
       <section id="dashboardScreen" class="screen hidden">
         <button class="back-button" id="backToCenters">‹ <span>เปลี่ยนหัวศูนย์</span></button>
         <div class="dashboard-title"><div><p class="eyebrow">ภาพรวมศูนย์จอง</p><h1 id="activeCenterName">หัวศูนย์</h1></div><div class="center-avatar">ศ</div></div>
@@ -64,7 +73,7 @@
         <div class="bottom-note">ข้อมูลของหัวศูนย์นี้ถูกแยกจากหัวศูนย์อื่น</div>
       </section>
     </main>
-    <footer>AMULET BOOKING MANAGER <span>•</span> เวอร์ชันทดลอง 0.2</footer>
+    <footer>AMULET BOOKING MANAGER <span>•</span> เวอร์ชันทดลอง 0.3</footer>
   </div>
 
   <dialog id="customerDialog" class="modal">
@@ -79,6 +88,20 @@
       <label for="customerNote">หมายเหตุ</label>
       <textarea id="customerNote" rows="3" maxlength="500" placeholder="ข้อมูลเพิ่มเติมที่จำเป็น"></textarea>
       <div class="modal-actions"><button type="button" class="secondary-button" id="cancelCustomerDialog">ยกเลิก</button><button type="submit" class="primary-button">บันทึกข้อมูล</button></div>
+    </form>
+  </dialog>
+  <dialog id="amuletDialog" class="modal">
+    <form id="amuletForm" method="dialog">
+      <div class="modal-head"><div><p class="eyebrow">ข้อมูลประจำหัวศูนย์</p><h2 id="amuletDialogTitle">เพิ่มรุ่นพระ</h2></div><button type="button" class="close-button" id="closeAmuletDialog">×</button></div>
+      <label for="amuletName">ชื่อพระ / ชื่อรุ่น <b>*</b></label><input id="amuletName" maxlength="150" placeholder="เช่น เหรียญรุ่น..." required>
+      <label for="amuletTemple">วัด / สำนัก</label><input id="amuletTemple" maxlength="150" placeholder="ชื่อวัดหรือสำนัก">
+      <label for="amuletMonk">พระเกจิ / ผู้ประกอบพิธี</label><input id="amuletMonk" maxlength="150" placeholder="ชื่อพระเกจิ">
+      <label for="amuletYear">ปีที่สร้าง</label><input id="amuletYear" maxlength="30" placeholder="เช่น 2569">
+      <label>เนื้อพระและราคา <b>*</b></label><div id="variantRows" class="variant-rows"></div>
+      <button type="button" id="addVariantBtn" class="secondary-button full">＋ เพิ่มเนื้อพระ</button>
+      <label for="amuletDescription">รายละเอียด / หมายเหตุ</label><textarea id="amuletDescription" rows="2" maxlength="500" placeholder="รายละเอียดเพิ่มเติม"></textarea>
+      <p class="form-hint">ราคาจองและต้นทุนกรอกเป็นบาท จำนวนสร้างเป็นองค์</p>
+      <div class="modal-actions"><button type="button" class="secondary-button" id="cancelAmuletDialog">ยกเลิก</button><button type="submit" class="primary-button">บันทึกข้อมูล</button></div>
     </form>
   </dialog>
   <dialog id="centerDialog" class="modal">
