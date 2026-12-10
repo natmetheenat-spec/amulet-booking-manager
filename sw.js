@@ -1,5 +1,5 @@
-const CACHE_NAME = 'amulet-booking-shell-v16';
-const APP_FILES = ['./', './index.html', './styles.css', './app.js', './manifest.webmanifest'];
+const CACHE_NAME = 'amulet-booking-shell-v17';
+const APP_FILES = ['./', './index.html', './styles.css', './app.js', './manifest.webmanifest', './safety.js'];
 self.addEventListener('install', event => event.waitUntil((async () => {
   const cache = await caches.open(CACHE_NAME);
   await cache.addAll(APP_FILES);
