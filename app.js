@@ -538,7 +538,7 @@ async function renderOrders(){
  const desc=document.createElement('p');desc.textContent=`${o.campaignName} · ${o.amuletName} / ${o.variantName}`;const sums=document.createElement('p');sums.className='order-amounts';sums.textContent=`${o.quantity} องค์ · ยอดจอง ฿${Number(o.total).toLocaleString('th-TH')} · รับแล้ว ฿${received.toLocaleString('th-TH')} · ค้าง ฿${due.toLocaleString('th-TH')}`;const meta=document.createElement('small');meta.textContent=`วันที่ ${o.orderDate} · ${names.get(o.customerId)?.phone||'ไม่มีเบอร์โทร'}`;card.append(top,desc,sums,meta);
  if(o.note){const n=document.createElement('p');n.className='campaign-note';n.textContent=o.note;card.append(n);}
  const actions=document.createElement('div');actions.className='customer-actions';const edit=document.createElement('button');edit.className='text-button';edit.textContent='แก้ไข';edit.disabled=o.status==='cancelled';edit.addEventListener('click',()=>openOrderDialog(o));
- const cancel=document.createElement('button');cancel.className='text-button danger';cancel.textContent=o.status==='cancelled'?'ยกเลิกแล้ว':'ยกเลิกรายการ';cancel.disabled=o.status==='cancelled';cancel.addEventListener('click',async()=>{if(!confirm('ยืนยันยกเลิกรายการนี้? ประวัติรับเงินจะยังอยู่และต้องจัดการคืนเงินแยกต่างหาก'))return;o.status='cancelled';o.updatedAt=Date.now();await putRecord('orders',o);await renderOrders();});actions.append(edit,cancel);card.append(actions);list.append(card);
+ const cancel=document.createElement('button');cancel.className='text-button danger';cancel.textContent=o.status==='cancelled'?'ยกเลิกแล้ว':'ยกเลิกรายการ';cancel.disabled=o.status==='cancelled';cancel.addEventListener('click',async()=>{if(!confirm('ยืนยันยกเลิกรายการนี้? ประวัติรับเงินจะยังอยู่และต้องจัดการคืนเงินแยกต่างหาก'))return;o.status='cancelled';o.updatedAt=Date.now();await putRecord('orders',o);await renderOrders();await refreshDashboard();});actions.append(edit,cancel);card.append(actions);list.append(card);
  }
 }
 $('backToOrdersDashboard').addEventListener('click',()=>showScreen('dashboardScreen'));
@@ -556,8 +556,17 @@ $('orderForm').addEventListener('submit',async e=>{
  const all=await getOrdersForCenter();const booked=all.filter(o=>o.campaignId===campaign.id&&o.status!=='cancelled'&&o.id!==editingOrderId).reduce((s,o)=>s+Number(o.quantity||0),0);
  if(campaign.limit&&booked+quantity>campaign.limit){showMessage('จำนวนจองเกินกำหนด',`รอบนี้จำกัด ${campaign.limit} องค์ จองแล้ว ${booked} องค์`);return;}
  const old=all.find(o=>o.id===editingOrderId);const order={id:editingOrderId||crypto.randomUUID(),centerId:activeCenterId,orderNo:old?.orderNo||`BK-${new Date().getFullYear()+543}-${String(Date.now()).slice(-6)}`,campaignId:campaign.id,campaignName:campaign.name,amuletId:campaign.amuletId,amuletName:campaign.amuletName,variantName:campaign.variantName,customerId:customer.id,customerName:customer.name,customerPhone:customer.phone||'',quantity,unitPrice,total,sharePercent:old?.sharePercent??Number(campaign.sharePercent||0),shareAmount:Number((total*(old?.sharePercent??Number(campaign.sharePercent||0))/100).toFixed(2)),orderDate:old?.orderDate||new Date().toISOString().slice(0,10),status:$('orderStatus').value,note:$('orderNote').value.trim(),createdAt:old?.createdAt||Date.now(),updatedAt:Date.now()};
- try{await putRecord('orders',order);if(!old&&deposit>0)await putRecord('payments',{id:crypto.randomUUID(),centerId:activeCenterId,orderId:order.id,orderNo:order.orderNo,amount:deposit,paymentDate:new Date().toISOString().slice(0,10),method:'deposit',note:'มัดจำตอนสร้างรายการจอง',status:'received',createdAt:Date.now()});$('orderDialog').close();await renderOrders();await refreshDashboard();}
- catch{showMessage('บันทึกไม่สำเร็จ','ไม่สามารถบันทึกรายการจองได้ กรุณาลองอีกครั้ง');}
+ try{
+  const payment=(!old&&deposit>0)?{id:crypto.randomUUID(),centerId:activeCenterId,orderId:order.id,orderNo:order.orderNo,amount:deposit,paymentDate:new Date().toISOString().slice(0,10),method:'deposit',note:'มัดจำตอนสร้างรายการจอง',status:'received',createdAt:Date.now()}:null;
+  await new Promise((resolve,reject)=>{
+   const names=payment?['orders','payments']:['orders'];
+   const tx=db.transaction(names,'readwrite');
+   tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('Order transaction aborted'));
+   tx.objectStore('orders').put(order);
+   if(payment)tx.objectStore('payments').put(payment);
+  });
+  $('orderDialog').close();await renderOrders();await refreshDashboard();
+ }catch{showMessage('บันทึกไม่สำเร็จ','ไม่สามารถบันทึกรายการจองและเงินมัดจำได้ กรุณาลองอีกครั้ง');}
 });
 
 
