@@ -1,4 +1,4 @@
-const CACHE='amulet-booking-clean-v6';
+const CACHE='amulet-booking-clean-v7';
 const FILES=['./','./index.html','./styles.css','./app.js','./manifest.webmanifest'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(CACHE);await c.addAll(FILES);await self.skipWaiting()})()));
 self.addEventListener('activate',e=>e.waitUntil((async()=>{for(const k of await caches.keys())if(k.startsWith('amulet-booking-')&&k!==CACHE)await caches.delete(k);await self.clients.claim()})()));
