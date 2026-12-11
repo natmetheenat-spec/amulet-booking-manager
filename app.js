@@ -1,6 +1,6 @@
 (()=>{
 'use strict';
-const DB='amulet-booking-manager-v2', VER=1, STORES=['centers','customers','amulets','campaigns','orders','payments','expenses','settings','auditLogs','documents'];
+const DB='amulet-booking-manager-v2', VER=2, STORES=['centers','customers','amulets','campaigns','orders','payments','expenses','settings','auditLogs','documents'];
 let db, centerId=null, page='home', modalClose=null;
 const $=s=>document.querySelector(s), money=n=>'฿'+(Number(n)||0).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2}), num=v=>Number(v)||0, uid=()=>crypto.randomUUID(), today=()=>new Date().toISOString().slice(0,10);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
