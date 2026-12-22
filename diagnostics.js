@@ -1,88 +1,134 @@
-/* Read-only local database diagnostics. This file never writes or deletes records. */
+/* Read-only diagnostics for existing Amulet Booking Manager databases.
+   Never opens an unlisted database, never upgrades a database, and never reads customer records. */
 (() => {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'secondary-button full';
-  button.id = 'databaseCheckBtn';
-  button.textContent = 'ตรวจสอบข้อมูลเดิมในเครื่อง';
-  button.style.marginTop = '14px';
+  'use strict';
 
-  const panel = document.createElement('section');
-  panel.id = 'databaseCheckPanel';
-  panel.className = 'privacy-note';
-  panel.style.display = 'none';
-  panel.style.marginTop = '12px';
-  panel.setAttribute('aria-live', 'polite');
+  const EXPECTED_DATABASES = ['amulet-booking-manager', 'amulet-booking-manager-v2'];
 
-  const centerScreen = document.getElementById('centerScreen');
-  const addButton = document.getElementById('addCenterBtn');
-  if (!centerScreen || !addButton) return;
-  addButton.insertAdjacentElement('afterend', button);
-  button.insertAdjacentElement('afterend', panel);
-
-  const line = (label, value) => {
-    const p = document.createElement('p');
-    p.style.margin = '6px 0';
-    const strong = document.createElement('strong');
-    strong.textContent = label + ': ';
-    p.append(strong, document.createTextNode(String(value)));
-    return p;
+  const element = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
   };
 
-  button.addEventListener('click', async () => {
-    panel.replaceChildren();
-    panel.style.display = 'block';
-    const heading = document.createElement('strong');
-    heading.textContent = 'ผลตรวจฐานข้อมูล (อ่านอย่างเดียว)';
-    panel.append(heading, line('สถานะ', 'กำลังตรวจสอบฐานข้อมูลเดิมโดยตรง…'));
-    button.disabled = true;
-    let database = null;
+  const addLine = (parent, label, value) => {
+    const p = element('p', 'muted');
+    const strong = element('strong', '', label + ': ');
+    p.append(strong, document.createTextNode(String(value)));
+    parent.append(p);
+  };
+
+  // Open only a database returned by indexedDB.databases(). If it disappears
+  // between listing and opening, abort the upgrade event so no empty DB is created.
+  const openExistingDatabase = (name, version) => new Promise((resolve, reject) => {
+    const request = version
+      ? indexedDB.open(name, version)
+      : indexedDB.open(name);
+    let vanished = false;
+    request.onupgradeneeded = () => {
+      vanished = true;
+      try { request.transaction && request.transaction.abort(); } catch (_) {}
+    };
+    request.onsuccess = () => {
+      if (vanished) {
+        request.result.close();
+        reject(new Error('ฐานข้อมูลเปลี่ยนแปลงระหว่างตรวจสอบ จึงหยุดเพื่อป้องกันการสร้างฐานข้อมูลใหม่'));
+        return;
+      }
+      resolve(request.result);
+    };
+    request.onerror = () => reject(vanished
+      ? new Error('ฐานข้อมูลเดิมไม่อยู่แล้ว จึงไม่ได้สร้างฐานข้อมูลใหม่')
+      : (request.error || new Error('เปิดฐานข้อมูลเพื่ออ่านไม่สำเร็จ')));
+    request.onblocked = () => reject(new Error('มีแท็บอื่นกำลังใช้งานฐานข้อมูล กรุณาปิดแท็บซ้ำแล้วลองอีกครั้ง'));
+  });
+
+  const countStore = (database, name) => new Promise((resolve, reject) => {
+    let request;
     try {
-      database = await new Promise((resolve, reject) => {
-        const request = indexedDB.open('amulet-booking-manager');
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error || new Error('เปิดฐานข้อมูลเดิมไม่สำเร็จ'));
-        request.onblocked = () => reject(new Error('มีแท็บอื่นกำลังใช้งานฐานข้อมูล กรุณาปิดแท็บเว็บนี้ที่เปิดซ้ำ แล้วลองอีกครั้ง'));
-      });
-      panel.replaceChildren(heading);
-      panel.append(
-        line('ชื่อฐานข้อมูล', database.name),
-        line('เวอร์ชันฐานข้อมูล', database.version),
-        line('ตารางที่พบ', Array.from(database.objectStoreNames).join(', ') || 'ไม่พบตาราง')
-      );
-      const names = Array.from(database.objectStoreNames);
-      if (!names.length) {
-        panel.append(line('ผลตรวจ', 'พบฐานข้อมูล แต่ไม่มีตารางข้อมูล'));
-      } else {
-        const counts = await Promise.all(names.map(name => new Promise((resolve, reject) => {
-          const tx = database.transaction(name, 'readonly');
-          const request = tx.objectStore(name).count();
-          request.onsuccess = () => resolve({ name, count: request.result });
-          request.onerror = () => reject(request.error || new Error('อ่านตาราง ' + name + ' ไม่สำเร็จ'));
-        })));
-        counts.forEach(item => panel.append(line('จำนวน ' + item.name, item.count + ' รายการ')));
-        if (names.includes('centers')) {
-          const tx = database.transaction('centers', 'readonly');
-          const request = tx.objectStore('centers').getAll();
-          const centers = await new Promise((resolve, reject) => {
-            request.onsuccess = () => resolve(request.result || []);
-            request.onerror = () => reject(request.error || new Error('อ่านรายชื่อหัวศูนย์ไม่สำเร็จ'));
-          });
-          panel.append(line('หัวศูนย์ที่พบ', centers.length ? centers.map(c => c.name || '(ไม่มีชื่อ)').join(' / ') : 'ตาราง centers ว่าง'));
-        } else {
-          panel.append(line('หัวศูนย์ที่พบ', 'ไม่มีตาราง centers ในฐานข้อมูลนี้'));
+      request = database.transaction(name, 'readonly').objectStore(name).count();
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('นับรายการในตาราง ' + name + ' ไม่สำเร็จ'));
+  });
+
+  const runCheck = async (output, button) => {
+    output.replaceChildren(element('p', 'muted', 'กำลังตรวจสอบรายชื่อฐานข้อมูลที่มีอยู่ โดยไม่สร้างฐานข้อมูลใหม่…'));
+    button.disabled = true;
+    try {
+      if (!indexedDB || typeof indexedDB.databases !== 'function') {
+        throw new Error('เบราว์เซอร์นี้ไม่รองรับการตรวจรายชื่อฐานข้อมูลอย่างปลอดภัย จึงไม่ได้เปิดฐานข้อมูลใด ๆ');
+      }
+
+      const listed = await indexedDB.databases();
+      const existing = listed.filter(info => info && EXPECTED_DATABASES.includes(info.name));
+      if (!existing.length) {
+        output.replaceChildren(element('p', 'muted', 'ไม่พบฐานข้อมูลเดิมตามชื่อที่ระบบรู้จัก จึงไม่ได้สร้างฐานข้อมูลใหม่หรือแก้ไขข้อมูลใด ๆ'));
+        return;
+      }
+
+      output.replaceChildren();
+      for (const info of existing) {
+        let database;
+        try {
+          database = await openExistingDatabase(info.name, info.version);
+          const names = Array.from(database.objectStoreNames);
+          const section = element('div', 'panel');
+          section.append(element('h3', '', 'ฐานข้อมูลที่พบ'));
+          addLine(section, 'ชื่อฐานข้อมูล', database.name);
+          addLine(section, 'เวอร์ชัน', database.version);
+          addLine(section, 'ตาราง', names.length ? names.join(', ') : 'ไม่พบตาราง');
+
+          if (names.length) {
+            const counts = await Promise.all(names.map(async name => ({
+              name,
+              count: await countStore(database, name)
+            })));
+            counts.forEach(item => addLine(section, 'จำนวน ' + item.name, item.count + ' รายการ'));
+          }
+          section.append(element('p', 'muted', 'อ่านเฉพาะโครงสร้างและจำนวนรายการ ไม่อ่านชื่อ เบอร์โทร หรือรายละเอียดลูกค้า'));
+          output.append(section);
+        } catch (error) {
+          const section = element('div', 'panel');
+          section.append(element('p', 'muted', (info.name || 'ฐานข้อมูล') + ': ' + (error && error.message ? error.message : String(error))));
+          output.append(section);
+        } finally {
+          if (database) database.close();
         }
       }
-      if (navigator.storage && navigator.storage.estimate) {
-        const estimate = await navigator.storage.estimate();
-        panel.append(line('พื้นที่จัดเก็บรวมของเว็บไซต์', Math.round((estimate.usage || 0) / 1024) + ' kB'));
-      }
-      panel.append(line('ข้อควรทราบ', 'ตรวจด้วยโหมดอ่านอย่างเดียว ไม่มีการแก้ไขหรือลบข้อมูล'));
+      output.append(element('p', 'muted', 'เสร็จสิ้น: ใช้ธุรกรรม readonly เท่านั้น ไม่มีการแก้ไขหรือลบข้อมูล'));
     } catch (error) {
-      panel.replaceChildren(heading, line('เกิดข้อผิดพลาด', error && error.message ? error.message : String(error)));
+      output.replaceChildren(element('p', 'muted', error && error.message ? error.message : String(error)));
     } finally {
-      if (database) database.close();
       button.disabled = false;
     }
-  });
+  };
+
+  const mount = () => {
+    const view = document.getElementById('view');
+    const welcome = view && view.querySelector('.welcome');
+    if (!welcome || view.querySelector('[data-database-diagnostics]')) return;
+
+    const host = element('section', 'panel');
+    host.dataset.databaseDiagnostics = 'true';
+    host.append(
+      element('h3', '', 'ตรวจสอบฐานข้อมูลเดิม'),
+      element('p', 'muted', 'ตรวจสอบฐานข้อมูลที่มีอยู่ในโทรศัพท์ โดยไม่เปลี่ยนแปลงข้อมูล'),
+    );
+    const button = element('button', 'btn light block', 'ตรวจสอบข้อมูลเดิมในเครื่อง');
+    button.type = 'button';
+    const output = element('div', '');
+    output.setAttribute('aria-live', 'polite');
+    button.addEventListener('click', () => runCheck(output, button));
+    host.append(button, output);
+    welcome.insertAdjacentElement('afterend', host);
+  };
+
+  const observer = new MutationObserver(mount);
+  observer.observe(document.body, { childList: true, subtree: true });
+  mount();
 })();
